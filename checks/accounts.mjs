@@ -1,0 +1,104 @@
+import { zipSync, strToU8 } from "fflate";
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  for (const platform of ["Win32", "Linux x86_64"]) {
+    const page = await browser.newPage({ locale: "zh-CN" });
+    page.setDefaultTimeout(6000);
+    await page.addInitScript(
+      (p) => Object.defineProperty(navigator, "platform", { value: p }),
+      platform,
+    );
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await page.goto("http://127.0.0.1:4197/");
+    await click("继续");
+    await click("添加 GitHub 账号");
+    assert.equal(await page.locator("input[name=repo]").count(), 0);
+    await page.evaluate(() => {
+      window.isTauri = true;
+      window.calls = [];
+      window.__TAURI_INTERNALS__ = {
+        invoke: async (method, { input }) => {
+          if (method !== "git") throw Error(method);
+          const { op, repo, login, branch } = input;
+          window.calls.push({ op, repo, login, branch });
+          if (op === "login") return { login: "octo" };
+          if (op === "repos")
+            return {
+              items: [
+                { repo: "octo/docs", branch: "main", private: true },
+                { repo: "team/work", branch: "trunk" },
+              ],
+            };
+          if (op === "connect")
+            return { login, repo, branch, items: [], head: "new" };
+          if (op === "disconnect") return {};
+          throw Error(op);
+        },
+      };
+    });
+    await page.getByLabel("访问令牌").fill("fake-test-credential");
+    await click("登录");
+    await page.locator(".repo").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.calls.map((c) => c.op)), [
+      "login",
+    ]);
+    assert.equal(
+      await page.evaluate(() =>
+        JSON.stringify(localStorage).includes("fake-test-credential"),
+      ),
+      false,
+    );
+    await page.locator(".repo").click();
+    await page.locator(".repoResults button").first().waitFor();
+    await page.getByPlaceholder("搜索仓库或输入 owner/repo").fill("work");
+    assert.equal(await page.locator(".repoResults button").count(), 1);
+    await page.getByLabel("分支", { exact: true }).fill("feature/docs");
+    await page.locator(".repoResults button").click();
+    await page.getByText("team / work", { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), {
+      op: "connect",
+      repo: "team/work",
+      login: "octo",
+      branch: "feature/docs",
+    });
+    await page.locator(".repo").click();
+    await click("切换仓库或分支");
+    await page.locator(".repoResults button").first().click();
+    await page.getByText("octo / docs", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.calls.at(-1).branch), "main");
+    await page.locator(".repo").click();
+    await click("断开连接");
+    await page.getByText("octo / 选择仓库", { exact: true }).waitFor();
+    await page.evaluate(() => (window.isTauri = false));
+    for (const [file, part] of [
+      ["test.docx", "word/document.xml"],
+      ["test.pptx", "ppt/slides/slide1.xml"],
+    ]) {
+      const buffer = Buffer.from(
+        zipSync({ [part]: strToU8("<root><p><t>" + file + "</t></p></root>") }),
+      );
+      await page
+        .locator("input[type=file]")
+        .setInputFiles({ name: file, mimeType: "application/zip", buffer });
+      await page
+        .locator(".portable pre")
+        .filter({ hasText: file })
+        .first()
+        .waitFor();
+    }
+    const pdf = await page.pdf();
+    await page.locator("input[type=file]").setInputFiles({
+      name: "sample.pdf",
+      mimeType: "application/pdf",
+      buffer: pdf,
+    });
+    await page.waitForSelector(".portable canvas[width]");
+    console.log(platform, "login, repo switch, branch, DOCX, PPTX, PDF OK");
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

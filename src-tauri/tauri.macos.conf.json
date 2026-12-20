@@ -1,0 +1,26 @@
+{
+  "bundle": {
+    "targets": [
+      "app"
+    ]
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Harbor",
+        "width": 1320,
+        "height": 850,
+        "minWidth": 820,
+        "minHeight": 540,
+        "dragDropEnabled": false,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 15
+        }
+      }
+    ]
+  }
+}

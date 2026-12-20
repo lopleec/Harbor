@@ -1,0 +1,114 @@
+name: Harbor desktop
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Verify release version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          node - <<'JS'
+          const v = require('./package.json').version;
+          const cargo = require('node:fs').readFileSync('src-tauri/Cargo.toml','utf8');
+          if (process.env.GITHUB_REF_NAME !== 'v'+v || require('./src-tauri/tauri.conf.json').version !== v ||
+              cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1] !== v) throw Error('Version mismatch');
+          JS
+
+  desktop:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev libssl-dev libfuse2t64
+      - run: npm ci
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - if: runner.os == 'macOS'
+        run: ./script/build_and_run.sh --build
+      - if: runner.os != 'macOS'
+        run: npm run tauri -- build
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -eu
+          mkdir installers
+          bundle=src-tauri/target/release/bundle
+          case "$RUNNER_OS" in
+            macOS) cp dist/Harbor-Tauri.zip installers/Harbor-macOS-arm64.zip ;;
+            Windows) cp "$bundle"/nsis/*.exe installers/Harbor-Windows-x64-Setup.exe ;;
+            Linux)
+              cp "$bundle"/deb/*.deb installers/Harbor-Linux-amd64.deb
+              cp "$bundle"/appimage/*.AppImage installers/Harbor-Linux-x86_64.AppImage ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Harbor-${{ matrix.os }}
+          if-no-files-found: error
+          path: installers/*
+          retention-days: 7
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Harbor-*
+          path: installers
+          merge-multiple: true
+      - name: Publish installers and checksums
+        working-directory: installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          for file in Harbor-macOS-arm64.zip Harbor-Windows-x64-Setup.exe Harbor-Linux-amd64.deb Harbor-Linux-x86_64.AppImage; do
+            test -s "$file"
+          done
+          sha256sum Harbor-* > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Harbor $GITHUB_REF_NAME" \
+            --notes "GitHub 文档工作区，支持账号登录后选择仓库、Markdown 编辑、本地预览与按分支同步。
+
+          - macOS 14+（Apple Silicon）下载 ZIP，解压后打开 Harbor.app。应用使用本地签名，未经 Apple 公证。
+          - Windows x64 下载 Setup.exe，安装程序未使用商业证书签名。
+          - Linux x64 可选 Debian 安装包或 AppImage。使用 AppImage 前请授予执行权限。
+          - SHA256SUMS.txt 包含四个安装包的校验值。" Harbor-* SHA256SUMS.txt
