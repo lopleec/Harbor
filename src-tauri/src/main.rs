@@ -57,6 +57,12 @@ async fn file_action(action: String, name: String, data: String) -> Reply {
     Ok(Value::Null)
 }
 
+// Only this fixed GitHub page may be opened by the WebView.
+#[tauri::command]
+fn open_token_page() -> Result<(), String> {
+    open::that_detached(include_str!("../../src/token-url.txt").trim()).map_err(err)
+}
+
 fn main() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
@@ -68,7 +74,12 @@ fn main() {
     });
     builder
         .manage(Session::default())
-        .invoke_handler(tauri::generate_handler![git, file_action, inline_preview])
+        .invoke_handler(tauri::generate_handler![
+            git,
+            file_action,
+            inline_preview,
+            open_token_page
+        ])
         .run(tauri::generate_context!())
         .expect("Harbor");
 }

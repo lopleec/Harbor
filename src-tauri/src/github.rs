@@ -1,5 +1,7 @@
+mod oauth;
 use crate::{err, Reply};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use oauth::Credential;
 use reqwest::{blocking::Client, Method};
 use serde_json::{json, Value};
 use std::{
@@ -10,8 +12,10 @@ use std::{
 
 #[derive(Default)]
 struct Credentials {
-    tokens: HashMap<String, String>,
-    active: Option<(String, String, String, String)>,
+    tokens: HashMap<String, Credential>,
+    starting: Option<String>,
+    pending: Option<oauth::Pending>,
+    active: Option<(String, String, String)>,
 }
 #[derive(Default)]
 pub struct Session(Arc<Mutex<Credentials>>);
@@ -61,6 +65,66 @@ struct Git {
     root: String,
 }
 impl Git {
+    fn new(token: String) -> Result<Self, String> {
+        Ok(Self {
+            client: Client::builder()
+                .user_agent("Harbor")
+                .timeout(Duration::from_secs(90))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(err)?,
+            token,
+            root: String::new(),
+        })
+    }
+    fn repositories(&self, device: bool, page: u64, index: usize) -> Reply {
+        let (rows, next_installation) = if device {
+            let mut installations = vec![];
+            loop {
+                let n = installations.len() / 100 + 1;
+                let data = self.get(&format!("/user/installations?per_page=100&page={n}"))?;
+                let list = data["installations"]
+                    .as_array()
+                    .ok_or("Invalid installations")?;
+                installations.extend(list.iter().filter_map(|i| i["id"].as_u64()));
+                if list.len() < 100
+                    || installations.len()
+                        >= data["total_count"].as_u64().unwrap_or_default() as usize
+                {
+                    break;
+                }
+            }
+            let Some(id) = installations.get(index) else {
+                return Ok(json!({"items":[],"more":false,"device":true}));
+            };
+            let mut data = self.get(&format!(
+                "/user/installations/{id}/repositories?per_page=100&page={page}"
+            ))?;
+            (data["repositories"].take(), index + 1 < installations.len())
+        } else {
+            (
+                self.get(&format!(
+                    "/user/repos?sort=pushed&direction=desc&per_page=100&page={page}"
+                ))?,
+                false,
+            )
+        };
+        let rows = rows.as_array().ok_or("Invalid repository list")?;
+        let items: Vec<_> = rows
+            .iter()
+            .map(|i| {
+                json!({
+                    "repo": i["full_name"],
+                    "branch": i["default_branch"],
+                    "private": i["private"]
+                })
+            })
+            .collect();
+        let more = rows.len() == 100;
+        Ok(
+            json!({"items":items,"device":device,"more":more||next_installation,"nextIndex":if more{index}else{index+1},"nextPage":if more{page+1}else{1}}),
+        )
+    }
     fn call(&self, path: &str, method: Method, body: Option<Value>) -> Reply {
         let mut r = self
             .client
@@ -91,8 +155,12 @@ impl Git {
     fn post(&self, path: &str, body: Value) -> Result<String, String> {
         Ok(field(&self.call(path, Method::POST, Some(body))?, "sha")?.to_owned())
     }
-    fn identity(&self) -> Result<String, String> {
-        Ok(field(&self.get("/user")?, "login")?.to_owned())
+    fn identity(&self) -> Result<(String, Option<String>), String> {
+        let user = self.get("/user")?;
+        Ok((
+            field(&user, "login")?.to_owned(),
+            user["avatar_url"].as_str().map(str::to_owned),
+        ))
     }
     fn snapshot(&self, r: &Value, branch: &str, login: &str, repo: &str) -> Reply {
         let reference = reference(branch)?;
@@ -195,6 +263,31 @@ pub async fn git(input: Value, state: tauri::State<'_, Session>) -> Reply {
 fn run(r: Value, session: Arc<Mutex<Credentials>>) -> Reply {
     let op = field(&r, "op")?;
     let user = r["login"].as_str().unwrap_or("");
+    if op.starts_with("device_") {
+        return oauth::handle(op, &r, &session);
+    }
+    if op == "install" {
+        return oauth::install();
+    }
+    if op == "login" {
+        return oauth::login(
+            Credential::personal(field(&r, "token")?.trim().to_owned()),
+            r["remember"] == true,
+            None,
+            &session,
+        );
+    }
+    if op == "renew" {
+        let mut auth = session.lock().unwrap();
+        // Serialize refreshes with repository requests and logout. Each refresh token is single-use.
+        let mut failure = None;
+        for (account, c) in &mut auth.tokens {
+            if let Err(e) = c.token(account) {
+                failure = Some(e)
+            }
+        }
+        return failure.map_or(Ok(json!({})), Err);
+    }
     let key = format!("github:{user}");
     if op == "disconnect" {
         session.lock().unwrap().active = None;
@@ -206,14 +299,19 @@ fn run(r: Value, session: Arc<Mutex<Credentials>>) -> Reply {
         } else {
             key
         };
+        let mut auth = session.lock().unwrap();
         if r["saved"] != false {
             match vault(&credential)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => {}
                 Err(e) => return Err(err(e)),
             }
         }
-        let mut auth = session.lock().unwrap();
         auth.tokens.remove(user);
+        if user.is_empty() {
+            if let Some((_, _, account)) = auth.active.clone().filter(|a| a.0 == credential) {
+                auth.tokens.remove(&account);
+            }
+        }
         if auth
             .active
             .as_ref()
@@ -224,73 +322,45 @@ fn run(r: Value, session: Arc<Mutex<Credentials>>) -> Reply {
         return Ok(json!({}));
     }
     let mut login = user.to_owned();
-    let token = match op {
-        "login" => field(&r, "token")?.trim().to_owned(),
-        "repos" | "connect" => {
-            let cached = session.lock().unwrap().tokens.get(user).cloned();
-            if let Some(t) = cached {
-                t
-            } else {
-                let legacy = if user.is_empty() {
-                    normalize(field(&r, "repo")?)?
-                } else {
-                    key
-                };
-                vault(&legacy)?
+    let (token, device) = {
+        let mut auth = session.lock().unwrap();
+        match op {
+            "repos" | "connect" => {}
+            "read" | "poll" | "write" => {
+                let (repo, branch, account) = auth.active.as_ref().ok_or("仓库连接已切换")?;
+                if r["repo"] != *repo || r["branch"] != *branch {
+                    return Err("仓库连接已切换".into());
+                }
+                login = account.clone();
+            }
+            _ => return Err("Unknown operation".into()),
+        }
+        if login.is_empty() && op == "connect" {
+            (
+                vault(&normalize(field(&r, "repo")?)?)?
                     .get_password()
-                    .map_err(|_| "请输入 GitHub 令牌")?
+                    .map_err(|_| "请输入 GitHub 令牌")?,
+                false,
+            )
+        } else {
+            if !auth.tokens.contains_key(&login) {
+                auth.tokens.insert(login.clone(), Credential::load(&login)?);
             }
+            auth.tokens.get_mut(&login).unwrap().token(&login)?
         }
-        "read" | "poll" | "write" => {
-            let auth = session.lock().unwrap();
-            let (repo, branch, account, token) = auth.active.as_ref().ok_or("仓库连接已切换")?;
-            if r["repo"] != *repo || r["branch"] != *branch {
-                return Err("仓库连接已切换".into());
-            }
-            login = account.clone();
-            token.clone()
-        }
-        _ => return Err("Unknown operation".into()),
     };
-    if token.is_empty() {
-        return Err("请输入 GitHub 令牌".into());
-    }
-    let mut git = Git {
-        client: Client::builder()
-            .user_agent("Harbor")
-            .timeout(Duration::from_secs(90))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(err)?,
-        token,
-        root: String::new(),
-    };
-    if op == "login" {
-        login = git.identity()?;
-        if r["remember"] == true {
-            vault(&format!("github:{login}"))?
-                .set_password(&git.token)
-                .map_err(err)?
-        }
-        session
-            .lock()
-            .unwrap()
-            .tokens
-            .insert(login.clone(), git.token);
-        return Ok(json!({"login":login}));
-    }
+    let mut git = Git::new(token)?;
     if op == "repos" {
-        let page = r["page"].as_u64().unwrap_or(1).max(1);
-        let data = git.get(&format!(
-            "/user/repos?sort=pushed&direction=desc&per_page=100&page={page}"
-        ))?;
-        let rows = data.as_array().ok_or("Invalid repository list")?;
-        let items:Vec<_>=rows.iter().map(|i|json!({"repo":i["full_name"],"branch":i["default_branch"],"private":i["private"]})).collect();
-        return Ok(json!({"items":items,"more":rows.len()==100}));
+        return git.repositories(
+            device,
+            r["page"].as_u64().unwrap_or(1).max(1),
+            r["index"].as_u64().unwrap_or(0) as usize,
+        );
     }
     let repo = normalize(field(&r, "repo")?)?;
+    let mut avatar = None;
     if op == "connect" {
-        login = git.identity()?;
+        (login, avatar) = git.identity()?;
         if !user.is_empty() && login != user {
             return Err("GitHub account changed".into());
         }
@@ -308,11 +378,15 @@ fn run(r: Value, session: Arc<Mutex<Credentials>>) -> Reply {
     if branch.is_empty() {
         branch = field(&git.get("")?, "default_branch")?.to_owned()
     }
-    let snap = git.snapshot(&r, &branch, &login, &repo)?;
+    let mut snap = git.snapshot(&r, &branch, &login, &repo)?;
     if op == "connect" {
+        snap["avatar"] = json!(avatar);
         let mut auth = session.lock().unwrap();
-        auth.tokens.insert(login.clone(), git.token.clone());
-        auth.active = Some((repo, branch, login, git.token));
+        if user.is_empty() {
+            auth.tokens
+                .insert(login.clone(), Credential::personal(git.token));
+        }
+        auth.active = Some((repo, branch, login));
     }
     Ok(snap)
 }

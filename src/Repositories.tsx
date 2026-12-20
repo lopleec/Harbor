@@ -1,10 +1,51 @@
+import { DeviceLogin } from "./DeviceLogin";
+import { GithubMark } from "./GithubMark";
+import { Avatar } from "./Avatar";
 import { useState, useEffect } from "react";
-import { ChevronLeft, UserRound, Plus } from "lucide-react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import tokenUrl from "./token-url.txt?raw";
+import { ChevronLeft, Plus, ArrowUpRight } from "lucide-react";
 import { store as s } from "./store";
-import { mac } from "./platform";
 import { tr, t } from "./locale";
+export async function signOut(login: string) {
+  if (
+    !confirm(
+      tr(
+        "在这台设备上退出 @" + login + "？将移除登录凭据，保留本地草稿。",
+        "Sign out @" +
+          login +
+          " on this device? Saved credentials will be removed. Local drafts will be kept.",
+      ),
+    )
+  )
+    return false;
+  return s.signOut(login);
+}
 type Props = { done: () => void; back: () => void };
 export function AccountForm({ done, back }: Props) {
+  const [device, start] = useState(false),
+    [remember, save] = useState(false);
+  const [openFailed, setOpenFailed] = useState(false);
+  async function createToken() {
+    setOpenFailed(false);
+    if (!isTauri()) {
+      window.open(tokenUrl.trim(), "_blank", "noopener,noreferrer");
+      return;
+    }
+    try {
+      await invoke("open_token_page");
+    } catch {
+      setOpenFailed(true);
+    }
+  }
+  if (device)
+    return (
+      <DeviceLogin
+        done={done}
+        cancel={() => start(false)}
+        remember={remember}
+      />
+    );
   return (
     <form
       className="credentials"
@@ -20,27 +61,59 @@ export function AccountForm({ done, back }: Props) {
       }}
     >
       <h2>{tr("登录 GitHub", "Sign in to GitHub")}</h2>
-      <label>
-        {t("访问令牌")}
+      <button
+        className="githubSignIn"
+        type="button"
+        disabled={s.busy}
+        onClick={() => {
+          s.error = "";
+          start(true);
+        }}
+      >
+        <GithubMark />
+        {tr("使用 GitHub 登录", "Continue with GitHub")}
+      </button>
+      <label className="rememberLogin">
         <input
-          autoFocus
-          required
-          name="token"
-          type="password"
-          autoComplete="off"
-          placeholder="github_pat_…"
+          type="checkbox"
+          name="remember"
+          checked={remember}
+          onChange={(e) => save(e.target.checked)}
         />
+        {tr("在此设备上记住登录状态", "Remember me on this device")}
       </label>
-      <label>
-        <input type="checkbox" name="remember" />
-        {mac
-          ? t("存入钥匙串")
-          : tr("保存到系统凭据库", "Save in system credential store")}
-      </label>
+      <div className="loginDivider">
+        {tr("或使用个人令牌", "or use a personal access token")}
+      </div>
+      <div className="tokenHeading">
+        <label htmlFor="github-token">{t("访问令牌")}</label>
+        <button type="button" onClick={createToken} disabled={s.busy}>
+          {tr("创建令牌", "Create token")}
+          <ArrowUpRight aria-hidden="true" />
+        </button>
+      </div>
+      <input
+        id="github-token"
+        required
+        name="token"
+        type="password"
+        autoComplete="off"
+        placeholder="github_pat_…"
+      />
+      {openFailed && (
+        <p role="alert" className="tokenFallback">
+          {tr(
+            "无法打开浏览器，请复制以下地址：",
+            "Could not open the browser. Copy this URL:",
+          )}
+          <br />
+          {tokenUrl.trim()}
+        </p>
+      )}
       <p>
         {tr(
-          "登录后再选择仓库。浏览需要 Contents 读取权限，编辑需要读写权限。",
-          "Choose a repository after signing in. Contents read access allows browsing. Editing requires write access.",
+          "使用个人令牌时，浏览需要 Contents 只读权限，编辑需要读写权限。",
+          "For personal tokens, grant Contents read access to browse or read and write to edit.",
         )}
       </p>
       {s.error && <p className="warning">{t(s.error)}</p>}
@@ -74,7 +147,9 @@ export function Repositories({
   const [query, search] = useState(""),
     [branch, setBranch] = useState("");
   const [rows, setRows] = useState<Repo[]>([]),
-    [page, next] = useState(1);
+    [cursor, next] = useState({ page: 1, index: 0 });
+  const [device, setDevice] = useState(false),
+    [moreCursor, setMoreCursor] = useState(cursor);
   const [more, setMore] = useState(false),
     [pending, loading] = useState(true),
     [issue, error] = useState("");
@@ -84,10 +159,17 @@ export function Repositories({
     let live = true;
     loading(true);
     error("");
-    s.api("repos", { login, page })
-      .then(({ items, more }) => {
+    s.api("repos", { login, ...cursor })
+      .then(({ items, more, device, nextIndex, nextPage }) => {
         if (!live) return;
-        setRows((prev) => (page === 1 ? items : [...prev, ...items]));
+        setDevice(!!device);
+        setMoreCursor({
+          page: nextPage ?? cursor.page + 1,
+          index: nextIndex ?? 0,
+        });
+        setRows((prev) =>
+          cursor.page === 1 && cursor.index === 0 ? items : [...prev, ...items],
+        );
         setMore(more);
       })
       .catch((e) => {
@@ -99,7 +181,7 @@ export function Repositories({
     return () => {
       live = false;
     };
-  }, [login, page, add]);
+  }, [login, cursor, add]);
   if (add)
     return (
       <AccountForm done={done} back={() => (login ? setAdd(false) : back())} />
@@ -132,7 +214,8 @@ export function Repositories({
               if (login !== user) {
                 choose(user);
                 setRows([]);
-                next(1);
+                next({ page: 1, index: 0 });
+                setDevice(false);
                 search("");
                 setBranch("");
                 setMore(false);
@@ -140,7 +223,7 @@ export function Repositories({
               }
             }}
           >
-            <UserRound />
+            <Avatar login={user} />
             {user}
           </button>
         ))}
@@ -172,6 +255,32 @@ export function Repositories({
         value={branch}
         onChange={(e) => setBranch(e.target.value)}
       />
+      {device && (
+        <div className="installApp">
+          <button
+            type="button"
+            onClick={() =>
+              void s
+                .api("install")
+                .catch(() =>
+                  error(
+                    "https://github.com/apps/harbor-desktop/installations/new",
+                  ),
+                )
+            }
+          >
+            {tr("授权仓库", "Manage repository access")}
+            <ArrowUpRight />
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => next({ page: 1, index: 0 })}
+          >
+            {tr("刷新列表", "Refresh")}
+          </button>
+        </div>
+      )}
       <div className="repoResults">
         {matches.map((row) => (
           <button
@@ -190,14 +299,32 @@ export function Repositories({
         {pending ? (
           <p>{t("正在打开…")}</p>
         ) : issue ? (
-          <p className="warning">{t(issue)}</p>
+          <>
+            <p className="warning">{t(issue)}</p>
+            <button
+              type="button"
+              onClick={() => {
+                s.error = "";
+                setAdd(true);
+              }}
+            >
+              {tr("重新登录", "Sign in again")}
+            </button>
+          </>
         ) : (
           !matches.length && (
-            <p>{tr("没有匹配的仓库", "No matching repositories")}</p>
+            <p>
+              {device && !rows.length
+                ? tr(
+                    "请先在 GitHub 安装 Harbor Desktop 并选择仓库，然后刷新列表。",
+                    "Install Harbor Desktop on GitHub, select repositories, then refresh.",
+                  )
+                : tr("没有匹配的仓库", "No matching repositories")}
+            </p>
           )
         )}
         {more && !pending && (
-          <button type="button" onClick={() => next(page + 1)}>
+          <button type="button" onClick={() => next(moreCursor)}>
             {tr("加载更多", "Load more")}
           </button>
         )}
@@ -207,6 +334,17 @@ export function Repositories({
         <button type="button" disabled={s.busy} onClick={back}>
           {t("返回")}
         </button>
+        {s.accounts.includes(login) && (
+          <button
+            type="button"
+            disabled={s.busy}
+            onClick={async () => {
+              if (await signOut(login)) done();
+            }}
+          >
+            {tr("退出登录", "Sign out")}
+          </button>
+        )}
         <i />
         <button
           disabled={s.busy || (!filter.includes("/") && !matches.length)}

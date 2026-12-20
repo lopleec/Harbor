@@ -1,3 +1,6 @@
+import { GithubMark } from "./GithubMark";
+import { signOut } from "./Repositories";
+import { Avatar } from "./Avatar";
 import { Repositories } from "./Repositories";
 import { mac, shortcut } from "./platform";
 import {
@@ -411,6 +414,24 @@ function App() {
       if (!document.hidden && s.grant.pull) void s.poll();
     };
     const id = setInterval(refresh, prefs.interval * 1000);
+    let renewing = false;
+    const renew = async () => {
+      if (!isTauri() || renewing || !s.accounts.length) return;
+      renewing = true;
+      try {
+        await s.api("renew");
+      } catch (e) {
+        if (!s.error && s.accounts.length) {
+          s.error = String(e);
+          s.emit();
+        }
+      } finally {
+        renewing = false;
+      }
+    };
+    const timer = setInterval(renew, 60000);
+    window.addEventListener("online", renew);
+    window.addEventListener("focus", renew);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
     const stop = isTauri()
@@ -424,6 +445,9 @@ function App() {
       : null;
     return () => {
       clearInterval(id);
+      clearInterval(timer);
+      window.removeEventListener("online", renew);
+      window.removeEventListener("focus", renew);
       stop?.then((f) => f());
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
@@ -553,9 +577,7 @@ function App() {
           onClick={(ev) => (s.remote ? show(ev, undefined, true) : connect())}
           title={t(s.remote || s.account ? "切换仓库" : "连接 GitHub")}
         >
-          <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
-            <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.54-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.08 1.84 1.23 1.84 1.23 1.07 1.83 2.8 1.3 3.48.99.11-.77.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.11-3.18 0 0 1.01-.32 3.3 1.23a11.48 11.48 0 0 1 6.02 0C17.3 4.95 18.3 5.27 18.3 5.27c.66 1.66.25 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22v3.31c0 .32.22.69.83.58A12 12 0 0 0 12 .3Z" />
-          </svg>
+          {s.activeLogin ? <Avatar login={s.activeLogin} /> : <GithubMark />}
           <span>
             {s.remote
               ? s.snap.repo.replace("/", " / ")
@@ -824,6 +846,11 @@ function App() {
               >
                 {t("断开连接")}
               </button>
+              {s.accounts.includes(s.activeLogin) && (
+                <button onClick={() => void signOut(s.activeLogin)}>
+                  {tr("退出登录", "Sign out")}
+                </button>
+              )}
             </>
           ) : (
             <>

@@ -8,6 +8,16 @@ export function lang() {
 }
 export const tr = (zh: string, en: string) => (lang() === "zh" ? zh : en);
 const dictionary: Record<string, string> = {
+  "GitHub 授权已过期，请重新登录":
+    "GitHub authorization expired. Sign in again.",
+  "设备码已过期，请重试": "The device code expired. Try again.",
+  "已取消 GitHub 授权": "GitHub authorization was cancelled.",
+  "GitHub App 未启用设备登录": "Device flow is disabled for this GitHub App.",
+  "GitHub 授权失败，请重试": "GitHub authorization failed. Try again.",
+  "系统凭据库不可用，请重试或仅在本次会话登录":
+    "Credential storage unavailable. Try again or sign in for this session only.",
+  "无法连接 GitHub，请检查网络": "Cannot reach GitHub. Check your connection.",
+  "GitHub 授权响应无效": "Invalid GitHub authorization response.",
   隐藏其他: "Hide Others",
   全部显示: "Show All",
   缩放: "Zoom",

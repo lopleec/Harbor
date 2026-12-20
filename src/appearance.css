@@ -535,3 +535,107 @@ form.repositories {
   padding: 36px;
   font: var(--body)/1.7 system-ui;
 }
+.tokenHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tokenHeading label {
+  margin: 0;
+}
+.tokenHeading button {
+  min-height: 26px;
+  padding: 2px 5px;
+  margin-right: -5px;
+  color: var(--accent);
+  gap: 2px;
+}
+.tokenHeading button svg {
+  width: 14px;
+  height: 14px;
+}
+.tokenFallback {
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.accountAvatar {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--ink);
+  font: 600 11px/1 system-ui;
+  overflow: hidden;
+}
+.repo .accountAvatar,
+.setting .accountAvatar {
+  width: 22px;
+  height: 22px;
+}
+.accountAvatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.githubSignIn,
+.githubSignIn:not(:disabled):hover {
+  width: 100%;
+  height: 37px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+.githubSignIn:not(:disabled):hover {
+  opacity: 0.88;
+}
+.rememberLogin {
+  font-size: 13px;
+  color: var(--muted);
+}
+.loginDivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.loginDivider::before,
+.loginDivider::after {
+  content: "";
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+}
+.deviceCode {
+  width: 100%;
+  gap: 6px;
+  background: var(--side);
+  padding: 16px;
+  margin: 8px 0;
+}
+.deviceCode strong {
+  font:
+    600 21px ui-monospace,
+    monospace;
+  letter-spacing: 2px;
+  margin-right: 12px;
+  user-select: text;
+}
+.deviceCode span,
+.deviceCode svg {
+  color: var(--muted);
+}
+.installApp {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 -6px;
+  color: var(--accent);
+}

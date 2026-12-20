@@ -76,3 +76,40 @@ test("clean workspace does not rehydrate legacy sample files", async () => {
   assert.equal(s.doc, undefined);
   assert.deepEqual(await get("examples2"), old);
 });
+
+test("sign-out keeps a conflicting draft and does not submit it", async () => {
+  const s = new Store();
+  const { get, set } = await import("idb-keyval");
+  s.account = "octo";
+  s.accounts = ["octo", "second"];
+  s.saved.add("octo");
+  s.snap = {
+    repo: "org/private",
+    login: "octo",
+    branch: "main",
+    items: [],
+    head: "v1",
+  };
+  const entry = { path: "test.md", sha: "base", mode: "100644", type: "blob" };
+  s.doc = {
+    entry,
+    dirty: true,
+    bytes: encode("old"),
+    text: "draft",
+    bom: false,
+    rev: 2,
+  };
+  s.conflict = true;
+  const key = s.key;
+  await set(key, { text: "draft", sha: "original" });
+  const calls: string[] = [];
+  s.api = async (op: string) => {
+    calls.push(op);
+    return {};
+  };
+  assert.equal(await s.signOut("octo"), true);
+  assert.deepEqual(calls, ["forget", "disconnect"]);
+  assert.equal(s.account, "second");
+  assert(!s.remote);
+  assert.deepEqual(await get(key), { text: "draft", sha: "original" });
+});

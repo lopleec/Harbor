@@ -12,6 +12,13 @@ try {
     );
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
+    await page.route("https://avatars.githubusercontent.com/**", (route) => {
+      assert.equal(route.request().headers().authorization, undefined);
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="teal"/></svg>',
+      });
+    });
     await page.goto("http://127.0.0.1:4197/");
     await click("继续");
     await click("添加 GitHub 账号");
@@ -20,11 +27,20 @@ try {
       window.isTauri = true;
       window.calls = [];
       window.__TAURI_INTERNALS__ = {
-        invoke: async (method, { input }) => {
+        invoke: async (method, args) => {
+          if (method === "open_token_page") {
+            window.tokenPage = Object.keys(args ?? {});
+            return;
+          }
+          const { input } = args;
           if (method !== "git") throw Error(method);
           const { op, repo, login, branch } = input;
           window.calls.push({ op, repo, login, branch });
-          if (op === "login") return { login: "octo" };
+          if (op === "login")
+            return {
+              login: "octo",
+              avatar: "https://avatars.githubusercontent.com/u/42?v=4",
+            };
           if (op === "repos")
             return {
               items: [
@@ -40,8 +56,22 @@ try {
       };
     });
     await page.getByLabel("访问令牌").fill("fake-test-credential");
+    await click("创建令牌");
+    assert.deepEqual(await page.evaluate(() => window.tokenPage), []);
+    assert.equal(
+      await page.getByLabel("访问令牌").inputValue(),
+      "fake-test-credential",
+    );
+    assert.deepEqual(await page.evaluate(() => window.calls), []);
     await click("登录");
     await page.locator(".repo").waitFor();
+    const avatar = page.locator(".repo .accountAvatar img");
+    await avatar.evaluate((img) => img.decode());
+    assert.equal(
+      await avatar.getAttribute("src"),
+      "https://avatars.githubusercontent.com/u/42?v=4&size=64",
+    );
+    assert.equal(await avatar.evaluate((img) => img.clientWidth), 22);
     assert.deepEqual(await page.evaluate(() => window.calls.map((c) => c.op)), [
       "login",
     ]);
@@ -53,11 +83,19 @@ try {
     );
     await page.locator(".repo").click();
     await page.locator(".repoResults button").first().waitFor();
+    assert.equal(
+      await page.locator(".profiles img").getAttribute("src"),
+      await avatar.getAttribute("src"),
+    );
     await page.getByPlaceholder("搜索仓库或输入 owner/repo").fill("work");
     assert.equal(await page.locator(".repoResults button").count(), 1);
     await page.getByLabel("分支", { exact: true }).fill("feature/docs");
     await page.locator(".repoResults button").click();
     await page.getByText("team / work", { exact: true }).waitFor();
+    assert.equal(
+      await avatar.getAttribute("src"),
+      "https://avatars.githubusercontent.com/u/42?v=4&size=64",
+    );
     assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), {
       op: "connect",
       repo: "team/work",
@@ -72,6 +110,9 @@ try {
     await page.locator(".repo").click();
     await click("断开连接");
     await page.getByText("octo / 选择仓库", { exact: true }).waitFor();
+    await avatar.evaluate((img) => img.dispatchEvent(new Event("error")));
+    await avatar.waitFor({ state: "detached" });
+    assert.equal(await page.locator(".repo .accountAvatar").innerText(), "O");
     await page.evaluate(() => (window.isTauri = false));
     for (const [file, part] of [
       ["test.docx", "word/document.xml"],

@@ -48,7 +48,9 @@ export function docBytes(d: Doc) {
 }
 export function decode(bytes: Uint8Array, path = "") {
   if (
-    /\.(pdf|docx?|pptx?|xlsx?|mp[34]|m4[av]|mov|webm|flac|wav|ogg)$/i.test(path) ||
+    /\.(pdf|docx?|pptx?|xlsx?|mp[34]|m4[av]|mov|webm|flac|wav|ogg)$/i.test(
+      path,
+    ) ||
     (bytes.length > 5_000_000 && !markdown(path)) ||
     bytes
       .subarray(0, 8192)
@@ -162,6 +164,14 @@ export class Store {
   );
   saved = new Set(this.accounts);
   account = this.accounts[0] || "";
+  avatars = new Map<string, string>();
+  get activeLogin() {
+    return this.snap.login || this.account;
+  }
+  private updateAvatar(login: string, avatar?: string) {
+    if (avatar && /^https:\/\/avatars\.githubusercontent\.com\//.test(avatar))
+      this.avatars.set(login, avatar);
+  }
   selectAccount(login: string) {
     this.account = login;
     this.accounts = [login, ...this.accounts.filter((a) => a !== login)];
@@ -171,22 +181,51 @@ export class Store {
     );
   }
   async login(token: string, remember: boolean) {
-    const { login } = await this.api("login", { token, remember });
+    this.signedIn(await this.api("login", { token, remember }), remember);
+  }
+  signedIn(
+    { login, avatar }: { login: string; avatar?: string },
+    remember: boolean,
+  ) {
+    this.error = "";
+    this.updateAvatar(login, avatar);
     if (remember) this.saved.add(login);
     this.selectAccount(login);
+    this.emit();
+  }
+  async signOut(login: string) {
+    if (this.busy) return false;
+    if (this.snap.login === login) {
+      clearTimeout(this.timer);
+      if (this.pending) await this.pending;
+    }
+    return this.run(async () => {
+      if (this.snap.login === login && this.doc?.dirty) {
+        const draft = await get<Draft>(this.key);
+        await set(this.key, {
+          text: this.doc.text,
+          sha: draft?.sha ?? this.doc.entry.sha,
+        });
+      }
+      await this.forget(login);
+    });
   }
   async forget(login: string) {
     await this.api("forget", { login, saved: this.saved.has(login) });
     if (this.snap.login === login) await this.connect("", "");
     this.accounts = this.accounts.filter((a) => a !== login);
     this.saved.delete(login);
+    this.avatars.delete(login);
     this.account = this.accounts[0] || "";
     localStorage.setItem(
       "github.accounts",
       JSON.stringify(this.accounts.filter((a) => this.saved.has(a))),
     );
     const last = JSON.parse(localStorage.getItem("last") || "[]");
-    if (last[2] === login) localStorage.removeItem("last");
+    if (last[2] === login) {
+      localStorage.removeItem("last");
+      localStorage.removeItem("resume");
+    }
   }
   async init() {
     await this.run(async () => {
@@ -240,6 +279,7 @@ export class Store {
     this.conflict = false;
     await this.countDrafts();
     if (repo) {
+      this.updateAvatar(snap.login, snap.avatar);
       if (login) this.selectAccount(login);
       else this.account = snap.login;
       localStorage.setItem(

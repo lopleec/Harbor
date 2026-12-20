@@ -1,5 +1,6 @@
+import { Avatar } from "./Avatar";
 import { mac, shortcut } from "./platform";
-import { AccountForm, Repositories } from "./Repositories";
+import { AccountForm, Repositories, signOut } from "./Repositories";
 import { useState, useEffect, ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -362,7 +363,7 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                           className="account"
                           onClick={() => setAccount(login)}
                         >
-                          <UserRound />
+                          <Avatar login={login} />
                           <span>
                             {login}
                             <small>
@@ -371,27 +372,13 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                                 : tr("仅本次会话", "Session only")}
                             </small>
                           </span>
-                          {login === s.account && <Check />}
+                          {login === s.activeLogin && <Check />}
                         </button>
                         <button
-                          title={t("忘记账号")}
                           disabled={s.busy}
-                          onClick={async () => {
-                            if (
-                              !confirm(
-                                tr(
-                                  "移除此账号和保存的凭据？",
-                                  "Remove this account and its saved credential?",
-                                ),
-                              )
-                            )
-                              return;
-                            if (s.snap.login === login && !(await s.leave()))
-                              return;
-                            await s.run(() => s.forget(login));
-                          }}
+                          onClick={() => void signOut(login)}
                         >
-                          <Trash2 />
+                          {tr("退出登录", "Sign out")}
                         </button>
                       </div>
                     ))}
@@ -412,7 +399,7 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                               close();
                           }}
                         >
-                          <UserRound />
+                          {a.login ? <Avatar login={a.login} /> : <UserRound />}
                           <span>
                             {a.login || a.repo}
                             <small>
