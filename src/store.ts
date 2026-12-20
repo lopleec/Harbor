@@ -183,17 +183,24 @@ export class Store {
   async login(token: string, remember: boolean) {
     this.signedIn(await this.api("login", { token, remember }), remember);
   }
+  device = false;
   signedIn(
-    { login, avatar }: { login: string; avatar?: string },
+    {
+      login,
+      avatar,
+      device,
+    }: { login: string; avatar?: string; device?: boolean },
     remember: boolean,
   ) {
     this.error = "";
+    this.device = !!device;
     this.updateAvatar(login, avatar);
     if (remember) this.saved.add(login);
     this.selectAccount(login);
     this.emit();
   }
   async signOut(login: string) {
+    this.clearCache();
     if (this.busy) return false;
     if (this.snap.login === login) {
       clearTimeout(this.timer);
@@ -291,19 +298,93 @@ export class Store {
       "resume",
       repo && (!login || this.saved.has(login)) ? "yes" : "no",
     );
-    const first =
-      this.find("README.md") ??
-      snap.items.find(
-        (e: Entry) => !parent(e.path) && e.type == "blob" && e.size! < 1e6,
+    if (!repo) {
+      const first = snap.items.find(
+        (e: Entry) => e.type === "blob" && name(e.path) !== ".gitkeep",
       );
-    if (first)
-      try {
-        await this.load(first);
-      } catch (e) {
-        this.error = String(e);
-      }
+      if (first) await this.load(first);
+    }
+    if (repo && prefs.cache && prefs.preload) {
+      const entries: Entry[] = snap.items
+        .filter(
+          (e: Entry) =>
+            e.type === "blob" &&
+            (e.size ?? Infinity) < 256000 &&
+            /\.(md|txt|json|mdx)$/i.test(e.path),
+        )
+        .slice(0, 5);
+      const epoch = this.epoch;
+      window.setTimeout(async () => {
+        for (const e of entries) {
+          if (
+            this.snap !== snap ||
+            !prefs.cache ||
+            !prefs.preload ||
+            epoch !== this.epoch
+          )
+            return;
+          await this.read(e).catch(() => {});
+        }
+      }, 400);
+    }
   }
-  async read(e: Entry) {
+  cache = new Map<string, Uint8Array>();
+  inflight = new Map<string, Promise<Uint8Array>>();
+  epoch = 0;
+  clearCache() {
+    this.epoch++;
+    this.cache.clear();
+    this.inflight.clear();
+  }
+  cacheKey(e: Entry) {
+    return JSON.stringify([
+      this.snap.login,
+      this.snap.repo,
+      this.snap.branch,
+      e.sha,
+    ]);
+  }
+  async read(e: Entry): Promise<Uint8Array> {
+    if (
+      !this.remote ||
+      !prefs.cache ||
+      e.mode === "120000" ||
+      e.type !== "blob"
+    )
+      return this.fetchBlob(e);
+    const key = this.cacheKey(e),
+      epoch = this.epoch;
+    const hit = this.cache.get(key);
+    if (hit) {
+      this.cache.delete(key);
+      this.cache.set(key, hit);
+      return hit;
+    }
+    const pending = this.inflight.get(key);
+    if (pending) return pending;
+    const task = this.fetchBlob(e)
+      .then((bytes) => {
+        if (epoch === this.epoch && prefs.cache && bytes.length <= 8e6) {
+          this.cache.set(key, bytes);
+          let size = Array.from(this.cache.values()).reduce(
+            (n, b) => n + b.length,
+            0,
+          );
+          for (const [k, b] of this.cache) {
+            if (size <= 48e6 && this.cache.size <= 128) break;
+            this.cache.delete(k);
+            size -= b.length;
+          }
+        }
+        return bytes;
+      })
+      .finally(() => {
+        if (epoch === this.epoch) this.inflight.delete(key);
+      });
+    this.inflight.set(key, task);
+    return task;
+  }
+  async fetchBlob(e: Entry) {
     if (e.type !== "blob" || e.mode === "120000")
       throw Error("子模块和符号链接不能直接打开");
     if ((e.size ?? 0) > 50_000_000) throw Error("文件大于 50 MB");
@@ -357,6 +438,17 @@ export class Store {
   async navigate(e: Entry, idx?: number) {
     if (this.doc?.entry.path === e.path || !(await this.leave())) return;
     await this.run(async () => {
+      if (
+        this.remote &&
+        (this.cache.has(this.cacheKey(e)) ||
+          this.inflight.has(this.cacheKey(e)))
+      ) {
+        const next = await this.api("poll", { head: this.snap.head });
+        if (!next.unchanged) {
+          this.snap = next;
+          await this.countDrafts();
+        }
+      }
       await this.load(this.find(e.path), idx === undefined);
       if (idx !== undefined) this.index = idx;
     });
@@ -385,11 +477,11 @@ export class Store {
         this.remote ? prefs.delay : 450,
       );
   }
-  async flush(): Promise<boolean> {
+  async flush(message?: string): Promise<boolean> {
     clearTimeout(this.timer);
     if (this.pending) {
       if (!(await this.pending)) return false;
-      return this.flush();
+      return this.flush(message);
     }
     if (!this.doc?.dirty) return true;
     if (this.conflict || this.busy) return false;
@@ -402,7 +494,12 @@ export class Store {
     this.emit();
     this.pending = (async () => {
       try {
-        await this.write(d.entry, d.entry.path, bytes, "更新 " + d.entry.path);
+        await this.write(
+          d.entry,
+          d.entry.path,
+          bytes,
+          message || "更新 " + d.entry.path,
+        );
         d.entry = this.find(d.entry.path)!;
         d.bytes = bytes;
         if (rev === d.rev) {
@@ -439,7 +536,7 @@ export class Store {
         old,
         path,
         data: bytes && base64(bytes),
-        message,
+        message: [prefs.prefix.trim(), message].filter(Boolean).join(" "),
       });
       const snap = await this.api("poll");
       this.snap = snap;

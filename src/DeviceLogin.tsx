@@ -70,7 +70,6 @@ export function DeviceLogin({
         }
         setCode(code);
         timer = window.setTimeout(poll, interval * 1000);
-        void open();
       })
       .catch(fail);
     return () => {
@@ -99,8 +98,25 @@ export function DeviceLogin({
               type="button"
               onClick={async () => {
                 try {
-                  await navigator.clipboard.writeText(code);
+                  try {
+                    await navigator.clipboard.writeText(code);
+                  } catch {
+                    const field = document.createElement("textarea");
+                    field.value = code;
+                    field.readOnly = true;
+                    field.style.position = "fixed";
+                    field.style.opacity = "0";
+                    document.body.append(field);
+                    try {
+                      field.select();
+                      field.setSelectionRange(0, code.length);
+                      if (!document.execCommand("copy")) throw Error();
+                    } finally {
+                      field.remove();
+                    }
+                  }
                   copy(true);
+                  await open();
                 } catch {
                   error(tr("请手动复制设备码", "Copy the code manually."));
                 }
@@ -109,7 +125,9 @@ export function DeviceLogin({
               <strong>{code}</strong>
               {copied ? <Check /> : <Copy />}
               <span>
-                {copied ? tr("已复制", "Copied") : tr("复制", "Copy")}
+                {copied
+                  ? tr("已复制", "Copied")
+                  : tr("复制并打开 GitHub", "Copy and open GitHub")}
               </span>
             </button>
             <p role="status">
@@ -133,7 +151,7 @@ export function DeviceLogin({
         <i />
         {!!code && !ended && (
           <button type="button" onClick={open}>
-            {tr("重新打开浏览器", "Reopen browser")}
+            {tr("手动打开浏览器", "Open browser manually")}
             <ArrowUpRight />
           </button>
         )}

@@ -326,7 +326,7 @@ fn run(r: Value, session: Arc<Mutex<Credentials>>) -> Reply {
         let mut auth = session.lock().unwrap();
         match op {
             "repos" | "connect" => {}
-            "read" | "poll" | "write" => {
+            "history" | "revision" | "read" | "poll" | "write" => {
                 let (repo, branch, account) = auth.active.as_ref().ok_or("仓库连接已切换")?;
                 if r["repo"] != *repo || r["branch"] != *branch {
                     return Err("仓库连接已切换".into());
@@ -366,6 +366,31 @@ fn run(r: Value, session: Arc<Mutex<Credentials>>) -> Reply {
         }
     }
     git.root = format!("/repos/{repo}");
+    if op == "history" {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("path", field(&r, "path")?)
+            .append_pair("sha", field(&r, "branch")?)
+            .append_pair("per_page", "25")
+            .finish();
+        let rows = git.get(&format!("/commits?{query}"))?;
+        return Ok(Value::Array(rows.as_array().ok_or("Invalid commits")?.iter().map(|v|json!({"sha":v["sha"],"message":v["commit"]["message"],"date":v["commit"]["author"]["date"],"author":v["commit"]["author"]["name"]})).collect()));
+    }
+    if op == "revision" {
+        let sha = field(&r, "sha")?;
+        if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid revision".into());
+        }
+        let mut url = url::Url::parse("https://api.github.com/contents/").map_err(err)?;
+        url.path_segments_mut()
+            .unwrap()
+            .pop_if_empty()
+            .extend(field(&r, "path")?.split('/'));
+        let blob = git.get(&format!("{}?ref={sha}", url.path()))?;
+        if blob["type"] != "file" {
+            return Err("Not a file".into());
+        }
+        return Ok(json!({"sha":blob["sha"],"size":blob["size"]}));
+    }
     if op == "read" {
         let sha = field(&r, "sha")?;
         if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {

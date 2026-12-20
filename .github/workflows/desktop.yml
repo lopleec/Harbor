@@ -26,6 +26,7 @@ jobs:
       - name: Verify release version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
+          test -s "docs/releases/$GITHUB_REF_NAME.md"
           node - <<'JS'
           const v = require('./package.json').version;
           const cargo = require('node:fs').readFileSync('src-tauri/Cargo.toml','utf8');
@@ -89,6 +90,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: Harbor-*
@@ -106,9 +110,4 @@ jobs:
           done
           sha256sum Harbor-* > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Harbor $GITHUB_REF_NAME" \
-            --notes "GitHub 文档工作区，支持账号登录后选择仓库、Markdown 编辑、本地预览与按分支同步。
-
-          - macOS 14+（Apple Silicon）下载 ZIP，解压后打开 Harbor.app。应用使用本地签名，未经 Apple 公证。
-          - Windows x64 下载 Setup.exe，安装程序未使用商业证书签名。
-          - Linux x64 可选 Debian 安装包或 AppImage。使用 AppImage 前请授予执行权限。
-          - SHA256SUMS.txt 包含四个安装包的校验值。" Harbor-* SHA256SUMS.txt
+            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" Harbor-* SHA256SUMS.txt

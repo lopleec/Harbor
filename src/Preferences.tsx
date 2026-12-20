@@ -1,3 +1,5 @@
+import { AISettings, Plugins, Updates } from "./Extras";
+import { Sparkles, Puzzle, Database, Download } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { mac, shortcut } from "./platform";
 import { AccountForm, Repositories, signOut } from "./Repositories";
@@ -203,8 +205,38 @@ export function Welcome({ done }: { done: () => void }) {
               {t("返回")}
             </button>
           </>
+        ) : step === 2 ? (
+          <AccountForm
+            done={() => (s.device ? go(3) : done())}
+            back={() => go(1)}
+          />
         ) : (
-          <AccountForm done={done} back={() => go(1)} />
+          <>
+            <h2>{tr("仓库访问权限", "Repository access")}</h2>
+            <p>
+              {tr(
+                "在 GitHub 上选择 Harbor 可访问的仓库，建议仅授权需要的仓库。返回后进入工作区，随时切换仓库。",
+                "Select the repositories Harbor can access on GitHub. Grant only what you need. Return here to enter your workspace.",
+              )}
+            </p>
+            <button
+              className="primary"
+              onClick={() =>
+                s
+                  .api("install")
+                  .catch(() =>
+                    alert(
+                      "https://github.com/apps/harbor-desktop/installations/new",
+                    ),
+                  )
+              }
+            >
+              {tr("选择仓库权限", "Manage repository access")}
+            </button>
+            <button onClick={done}>
+              {tr("进入工作区", "Enter workspace")}
+            </button>
+          </>
         )}
       </div>
     </div>
@@ -218,6 +250,10 @@ export function PreferencesPanel({ close }: { close: () => void }) {
     ["编辑器", TextCursorInput],
     ["账号", UserRound],
     ["同步与权限", Cloud],
+    [tr("缓存", "Cache"), Database],
+    ["AI", Sparkles],
+    [tr("插件", "Plugins"), Puzzle],
+    [tr("软件更新", "Updates"), Download],
   ] as const;
   const [tab, setTab] = useState(0),
     [account, setAccount] = useState<string | null | undefined>(undefined);
@@ -268,6 +304,123 @@ export function PreferencesPanel({ close }: { close: () => void }) {
             ) : (
               <>
                 <h2>{t(tabs[tab][0])}</h2>
+                {tab === 5 && (
+                  <>
+                    <Toggle
+                      label={tr("缓存已打开的文件", "Cache opened files")}
+                      value={prefs.cache}
+                      change={(cache) => {
+                        if (!cache) s.clearCache();
+                        update({ cache });
+                      }}
+                    />
+                    <Toggle
+                      label={tr("预加载小型文档", "Preload small documents")}
+                      value={prefs.preload}
+                      disabled={!prefs.cache}
+                      change={(preload) => update({ preload })}
+                    />
+                    <p>
+                      {tr(
+                        "仅在内存中保留最多 48 MB。连接后可预加载最多五份小文档。重新打开前会核对远端版本。",
+                        "Keeps up to 48 MB in memory. Optionally fetch up to five small documents on connect. Versions are checked before reopening.",
+                      )}
+                    </p>
+                    <button
+                      onClick={() => {
+                        s.clearCache();
+                        s.emit();
+                      }}
+                    >
+                      {tr("清理缓存", "Clear cache")} · {s.cache.size}
+                    </button>
+                  </>
+                )}
+                {tab === 6 && (
+                  <>
+                    <Toggle
+                      label={tr("启用 AI 助手", "Enable AI assistant")}
+                      value={prefs.aiEnabled}
+                      change={(aiEnabled) =>
+                        update({ aiEnabled, aiPolicy: "manual" })
+                      }
+                    />
+                    {prefs.aiEnabled && (
+                      <>
+                        <Choice
+                          label={tr("权限", "Permissions")}
+                          value={prefs.aiPolicy}
+                          items={[
+                            ["manual", tr("逐项询问", "Ask always")],
+                            ["danger", tr("写入前询问", "Ask to write")],
+                            ["full", tr("全部权限", "Full access")],
+                          ]}
+                          onChange={(v) => {
+                            if (
+                              v === "full" &&
+                              !confirm(
+                                tr(
+                                  "全部权限允许 AI 将仓库内容发送至服务商，并直接提交、移动或删除文件夹及文件。确认授予？",
+                                  "Full access lets AI send repository data to the provider and directly commit, move or delete files and folders. Allow?",
+                                ),
+                              )
+                            )
+                              return;
+                            update({ aiPolicy: v as Preferences["aiPolicy"] });
+                          }}
+                        />
+                        <p>
+                          {tr(
+                            "写入前询问和全部权限都会自动向服务商发送 AI 请求读取的目录与文件。",
+                            "Both Ask to write and Full access automatically send requested files and listings to the provider.",
+                          )}
+                        </p>
+                        <Choice
+                          label={tr("请求格式", "Format")}
+                          items={[
+                            ["openai", "OpenAI"],
+                            ["anthropic", "Anthropic"],
+                          ]}
+                          value={prefs.aiFormat}
+                          onChange={(v) =>
+                            update({
+                              aiFormat: v as Preferences["aiFormat"],
+                              aiPolicy: "manual",
+                              aiUrl:
+                                v === "openai"
+                                  ? "https://api.openai.com/v1/chat/completions"
+                                  : "https://api.anthropic.com/v1/messages",
+                            })
+                          }
+                        />
+                        <AISettings
+                          change={(v) => update({ ...v, aiPolicy: "manual" })}
+                        />
+                      </>
+                    )}
+                  </>
+                )}
+                {tab === 7 && <Plugins change={update} />}
+                {tab === 8 && (
+                  <>
+                    <Toggle
+                      label={tr("启动时检查更新", "Check on startup")}
+                      value={prefs.checkUpdates}
+                      change={(checkUpdates) => update({ checkUpdates })}
+                    />
+                    <Updates />
+                  </>
+                )}
+                {tab === 4 && (
+                  <label className="setting">
+                    {tr("提交消息前缀", "Commit prefix")}
+                    <input
+                      maxLength={60}
+                      value={prefs.prefix}
+                      onChange={(e) => update({ prefix: e.target.value })}
+                    />
+                  </label>
+                )}
                 {tab === 0 && (
                   <>
                     <Basics theme={false} />
@@ -320,6 +473,7 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                       label="编辑视图"
                       items={[
                         ["merged", "合并"],
+                        ["rich", tr("无感", "Visual")],
                         ["split", "分栏"],
                         ["source", "源码"],
                       ]}
@@ -328,6 +482,27 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                         s.preview = false;
                         update({ mode: v as Preferences["mode"] });
                       }}
+                    />
+                    <Toggle
+                      label={tr("/ 命令菜单", "Slash commands")}
+                      value={prefs.slash}
+                      change={(slash) => update({ slash })}
+                    />
+                    <Toggle
+                      label={tr(
+                        "系统拼写与纠错",
+                        "System spelling and correction",
+                      )}
+                      value={prefs.spell}
+                      change={(spell) => update({ spell })}
+                    />
+                    <Toggle
+                      label={tr(
+                        "语法识别与检查",
+                        "Syntax detection and checks",
+                      )}
+                      value={prefs.syntax}
+                      change={(syntax) => update({ syntax })}
                     />
                     <Toggle
                       label="自动换行"
@@ -347,8 +522,8 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                     />
                     <Toggle
                       label={tr(
-                        "加载外部 HTTPS 图片",
-                        "Load external HTTPS images",
+                        "加载外部 HTTPS 图片与音视频",
+                        "Load external HTTPS images and media",
                       )}
                       value={prefs.external}
                       change={(v) => update({ external: v })}

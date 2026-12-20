@@ -68,11 +68,19 @@ try {
   await page.getByLabel("访问令牌").waitFor();
   await page.locator('input[name="remember"]').check();
   await click("使用 GitHub 登录");
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (code) => (window.copied = code) },
+    }),
+  );
+  await page.locator(".deviceCode").click();
+  assert.equal(await page.evaluate(() => window.copied), "TEST-ONLY");
+  await click("进入工作区");
   await page.locator(".repo").waitFor();
   const events = await page.evaluate(() => window.calls);
   assert(events.some((e) => e.op === "device_cancel"));
   assert(events.some((e) => e.op === "device_start" && e.remember));
-  assert.equal(events.filter((e) => e.op === "device_open").length, 2);
+  assert.equal(events.filter((e) => e.op === "device_open").length, 1);
   assert.equal(
     await page.evaluate(() => localStorage.getItem("github.accounts")),
     '["device-user"]',

@@ -3,7 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { Decoration, EditorView, WidgetType, keymap } from "@codemirror/view";
 import { StateField, EditorState, Prec } from "@codemirror/state";
-import { markdown } from "@codemirror/lang-markdown";
+import { StateEffect } from "@codemirror/state";
+import { linter } from "@codemirror/lint";
+import { Ellipsis, Braces, Sparkles, Puzzle } from "lucide-react";
+const focusEffect = StateEffect.define<boolean>();
+const focused = StateField.define({
+  create: () => false,
+  update: (v, tr) => tr.effects.find((e) => e.is(focusEffect))?.value ?? v,
+});
 import {
   Bold,
   Italic,
@@ -28,12 +35,7 @@ import { prefs } from "./settings";
 import { md, hydrate, safe } from "./markdown";
 import { t, tr } from "./locale";
 import { useCommands, dataFolds, sectionFolds } from "./editing";
-import {
-  syntaxTree,
-  foldedRanges,
-  foldEffect,
-  unfoldEffect,
-} from "@codemirror/language";
+import { foldedRanges, foldEffect, unfoldEffect } from "@codemirror/language";
 import { Article } from "./Document";
 
 class Block extends WidgetType {
@@ -54,7 +56,8 @@ class Block extends WidgetType {
     node.innerHTML = this.html;
     this.dispose = hydrate(node, this.path);
     node.addEventListener("mousedown", (ev) => {
-      if ((ev.target as Element).closest("a,summary")) return;
+      if ((ev.target as Element).closest("a,summary,button,audio,video"))
+        return;
       ev.preventDefault();
       const boxes = Array.from(node.querySelectorAll("input[type=checkbox]"));
       const idx = boxes.indexOf(ev.target as Element);
@@ -107,10 +110,6 @@ function live(path: string, expand: (v: string) => string) {
       });
       return found;
     };
-    const hide = (a: number, b: number) => {
-      if (b > a) hidden.push(Decoration.replace({}).range(a, b));
-    };
-
     let end = 0;
     for (let i = 0; i < tokens.length; i++) {
       const t = tokens[i];
@@ -120,38 +119,11 @@ function live(path: string, expand: (v: string) => string) {
       end = t.map[1];
       if (insideFold(a, b)) continue;
       if (
-        t.type === "heading_open" ||
         b <= a ||
-        (t.type === "paragraph_open" &&
-          !/[\[\]`$<~^:=]/.test(state.sliceDoc(a, b))) ||
-        state.selection.ranges.some((r) => r.from <= b && r.to >= a)
-      ) {
-        if (t.type === "heading_open") {
-          blocks.push(
-            Decoration.line({ class: "heading" + t.tag.slice(1) }).range(a),
-          );
-          const mark = state.doc.lineAt(a).text.match(/^ {0,3}#{1,6}\s+/);
-          if (mark) hide(a, a + mark[0].length);
-          else if (t.map[1] - t.map[0] > 1)
-            hide(state.doc.line(t.map[1]).from, b);
-        }
-        syntaxTree(state).iterate({
-          from: a,
-          to: b,
-          enter(n) {
-            if (n.from < a || n.to > b) return;
-            if (
-              ["EmphasisMark", "StrikethroughMark", "QuoteMark"].includes(
-                n.name,
-              ) ||
-              (n.name === "CodeMark" && n.node.parent?.name === "InlineCode")
-            )
-              hide(n.from, n.to);
-          },
-        });
-
+        (state.field(focused) &&
+          state.selection.ranges.some((r) => r.from <= b && r.to >= a))
+      )
         continue;
-      }
       let j = i + 1;
       if (t.nesting === 1) {
         while (j < tokens.length && tokens[j].level > 0) j++;
@@ -164,7 +136,7 @@ function live(path: string, expand: (v: string) => string) {
         blocks.push(
           Decoration.replace({
             widget: new Block(html, a, path),
-            block: true,
+            block: t.type !== "heading_open",
           }).range(a, b),
         );
     }
@@ -178,7 +150,9 @@ function live(path: string, expand: (v: string) => string) {
     update: (old, tr) =>
       tr.docChanged ||
       tr.selection ||
-      tr.effects.some((e) => e.is(foldEffect) || e.is(unfoldEffect))
+      tr.effects.some(
+        (e) => e.is(focusEffect) || e.is(foldEffect) || e.is(unfoldEffect),
+      )
         ? build(tr.state)
         : old,
     provide: (f) => [
@@ -187,7 +161,7 @@ function live(path: string, expand: (v: string) => string) {
     ],
   });
 }
-const ops = [
+const core = [
   ["一级标题", Heading1, "# ", ""],
   ["二级标题", Heading2, "## ", ""],
   ["粗体", Bold, "**", "**"],
@@ -209,7 +183,93 @@ const ops = [
 export function MarkdownEditor({ doc }: { doc: Doc }) {
   const ref = useRef<EditorView | null>(null),
     picker = useRef<HTMLInputElement>(null);
-  const [slash, setSlash] = useState<{ x: number; y: number } | null>(null);
+  const ops: [string, typeof Bold, string, string][] = [
+    ...core.map(([a, b, c, d]): [string, typeof Bold, string, string] => [
+      a,
+      b,
+      c,
+      d,
+    ]),
+    ...[
+      [tr("三级标题", "Heading 3"), "### ", ""],
+      [tr("提示", "Callout"), "::: tip\n", "\n:::"],
+      [tr("脚注", "Footnote"), "[^1]\n\n[^1]: ", ""],
+      [tr("定义列表", "Definition list"), "Term\n: ", ""],
+      ["Mermaid", "```mermaid\ngraph LR\n  A --> B", "\n```"],
+      [
+        tr("折叠详情", "Details"),
+        "<details><summary>Title</summary>\n\n",
+        "\n\n</details>",
+      ],
+      [tr("视频", "Video"), "[@video](https://", ")"],
+      [tr("音频", "Audio"), "[@audio](https://", ")"],
+      [tr("下划线", "Underline"), "++", "++"],
+      [tr("上标", "Superscript"), "^", "^"],
+      [tr("下标", "Subscript"), "~", "~"],
+      [tr("行内公式", "Inline math"), "$", "$"],
+      [tr("缩写", "Abbreviation"), "*[HTML]: ", ""],
+    ].map(([a, b, c]): [string, typeof Bold, string, string] => [
+      a,
+      Braces,
+      b,
+      c,
+    ]),
+    ...prefs.plugins
+      .filter((p) => p.enabled)
+      .flatMap((p) =>
+        p.commands.map(
+          ({ title, insert }): [string, typeof Bold, string, string] => [
+            title,
+            Puzzle,
+            insert,
+            "",
+          ],
+        ),
+      ),
+  ];
+  if (prefs.aiEnabled) ops.push(["AI", Sparkles, "", ""]);
+  const [query, filter] = useState(""),
+    [active, select] = useState(0);
+  const matches = ops
+    .map(([title, Icon], i) => ({ title, Icon, i }))
+    .filter(({ title }) =>
+      t(title).toLowerCase().includes(query.toLowerCase()),
+    );
+  const [slash, setSlash] = useState<{
+    x: number;
+    y: number;
+    typed: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!slash) return;
+    const close = () => setSlash(null);
+    const key = (ev: KeyboardEvent) => {
+      if (
+        ev.isComposing ||
+        !matches.length ||
+        !["Enter", "ArrowUp", "ArrowDown", "Escape"].includes(ev.key)
+      )
+        return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.key === "Escape") return close();
+      if (ev.key === "Enter")
+        return command(matches[active % matches.length].i, slash.typed);
+      select(
+        (active + (ev.key === "ArrowUp" ? -1 : 1) + matches.length) %
+          matches.length,
+      );
+    };
+    document
+      .querySelector(".slash .active")
+      ?.scrollIntoView({ block: "nearest" });
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("pointerdown", close);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("pointerdown", close);
+    };
+  });
   const merged = prefs.mode === "merged",
     split = prefs.mode === "split";
   useCommands(ref, command);
@@ -245,14 +305,11 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
     if (!v) return;
     const { from, to } = v.state.selection.main;
     const line = v.state.doc.lineAt(from);
-    const prefix =
-      merged && from === to && from === line.from
-        ? line.text.match(/^#{1,6}\s+/)?.[0].length || 0
-        : 0;
-    const start =
-      removeSlash && from && v.state.sliceDoc(from - 1, from) === "/"
-        ? from - 1
-        : from + prefix;
+    const start = removeSlash
+      ? from -
+        (v.state.sliceDoc(line.from, from).match(/\/[^\s/]*$/u)?.[0].length ??
+          0)
+      : from;
     const selection = v.state.sliceDoc(from, to);
     const pos = start + before.length;
     v.dispatch({
@@ -268,6 +325,12 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
     setSlash(null);
   }
   function command(i: number, slash = false) {
+    setSlash(null);
+    if (ops[i][1] === Sparkles) {
+      if (slash) insert("", "", true);
+      window.dispatchEvent(new Event("harbor-ai"));
+      return;
+    }
     if (i === 11) {
       if (slash) insert("", "", true);
       picker.current?.click();
@@ -294,7 +357,7 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
       [0, 1, 6, 7, 8, 9, 13, 14, 15].includes(i) &&
       v.state.selection.main.from -
         v.state.doc.lineAt(v.state.selection.main.from).from >
-        (slash ? 1 : 0)
+        (slash ? query.length + 1 : 0)
     )
       prefix = "\n" + prefix;
     if (i === 14)
@@ -367,9 +430,66 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
   const extensions = useMemo(
     () => [
       ...sectionFolds,
+      EditorView.contentAttributes.of({
+        spellcheck: String(prefs.spell),
+        autocorrect: prefs.spell ? "on" : "off",
+      }),
+      ...(prefs.syntax
+        ? [
+            linter((v) => {
+              const diagnostics: import("@codemirror/lint").Diagnostic[] = [];
+              let marker = "",
+                at = 0;
+              for (let n = 1; n <= v.state.doc.lines; n++) {
+                const line = v.state.doc.line(n),
+                  m = line.text.match(/^ {0,3}(~{3,}|`{3,})(.*)$/);
+                if (m) {
+                  if (!marker) {
+                    marker = m[1];
+                    at = line.from;
+                  } else if (m[1].startsWith(marker) && !m[2].trim())
+                    marker = "";
+                } else if (!marker && /^#{1,6}[^#\s]/.test(line.text))
+                  diagnostics.push({
+                    from: line.from,
+                    to: line.to,
+                    severity: "warning",
+                    message: tr(
+                      "标题标记后需要空格",
+                      "Add a space after the heading marker",
+                    ),
+                    actions: [
+                      {
+                        name: tr("修复", "Fix"),
+                        apply: (v, from) => {
+                          const pos =
+                            from +
+                            v.state.doc.lineAt(from).text.match(/^#+/)![0]
+                              .length;
+                          v.dispatch({ changes: { from: pos, insert: " " } });
+                        },
+                      },
+                    ],
+                  });
+              }
+              if (marker)
+                diagnostics.push({
+                  from: at,
+                  to: at + marker.length,
+                  severity: "warning",
+                  message: tr("代码块未闭合", "Unclosed code fence"),
+                });
+              return diagnostics;
+            }),
+          ]
+        : []),
       ...(prefs.wrap ? [EditorView.lineWrapping] : []),
       ...(merged
-        ? [markdown(), live(doc.entry.path, codec.expand)]
+        ? [
+            focused,
+            EditorView.focusChangeEffect.of((_, v) => focusEffect.of(v)),
+            live(doc.entry.path, codec.expand),
+          ]
         : [dataFolds]),
       Prec.highest(
         keymap.of(
@@ -414,11 +534,22 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
         if (u.docChanged || u.selectionSet) {
           const head = u.state.selection.main.head,
             line = u.state.doc.lineAt(head);
-          if (u.docChanged && line.text === "/" && head === line.to)
+          const match = line.text.match(/(?:^|\s)\/([^\s/]*)$/);
+          if (
+            prefs.slash &&
+            match &&
+            head === line.to &&
+            u.state.selection.main.empty
+          )
             requestAnimationFrame(() => {
+              if (!u.view.dom.isConnected || u.view.state.doc !== u.state.doc)
+                return;
+              filter(match[1]);
+              select(0);
               const rect = u.view.coordsAtPos(head);
               if (rect)
                 setSlash({
+                  typed: true,
                   x: Math.min(innerWidth - 226, rect.left),
                   y: Math.min(innerHeight - 320, rect.bottom + 5),
                 });
@@ -427,7 +558,7 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
         }
       }),
     ],
-    [doc, merged, prefs.wrap],
+    [doc, merged, prefs.wrap, prefs.spell, prefs.syntax],
   );
   return (
     <>
@@ -443,7 +574,7 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
             ev.target.value = "";
           }}
         />
-        {ops.map(([title, Icon], i) => (
+        {ops.slice(0, 14).map(([title, Icon], i) => (
           <button
             key={title}
             title={[
@@ -471,6 +602,22 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
             <Icon />
           </button>
         ))}
+        <button
+          title={tr("更多格式", "More formatting")}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            filter("");
+            select(0);
+            setSlash({
+              x: Math.min(innerWidth - 220, r.left),
+              y: r.bottom,
+              typed: false,
+            });
+          }}
+        >
+          <Ellipsis />
+        </button>
       </div>
       <div
         className={
@@ -499,13 +646,18 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
         />
         {split && <Article doc={doc} />}
       </div>
-      {slash && (
-        <div className="slash" style={{ left: slash.x, top: slash.y }}>
-          {ops.map(([title, Icon], i) => (
+      {slash && matches.length > 0 && (
+        <div
+          onPointerDown={(ev) => ev.stopPropagation()}
+          className="slash"
+          style={{ left: slash.x, top: slash.y }}
+        >
+          {matches.map(({ title, Icon, i }, index) => (
             <button
-              key={title}
+              className={active === index ? "active" : ""}
+              key={i}
               onMouseDown={(ev) => ev.preventDefault()}
-              onClick={() => command(i, true)}
+              onClick={() => command(i, slash.typed)}
             >
               <Icon />
               {t(title)}

@@ -1,4 +1,7 @@
 import MarkdownIt from "markdown-it";
+import abbr from "markdown-it-abbr";
+import ins from "markdown-it-ins";
+import { tr } from "./locale";
 import footnote from "markdown-it-footnote";
 import tasks from "markdown-it-task-lists";
 import deflist from "markdown-it-deflist";
@@ -23,6 +26,8 @@ export const md = new MarkdownIt({
       : "";
   },
 })
+  .use(abbr)
+  .use(ins)
   .use(footnote)
   .use(tasks)
   .use(deflist)
@@ -105,6 +110,39 @@ export function render(input: string) {
 let seq = 0;
 export function hydrate(root: HTMLElement, path: string) {
   let disposed = false;
+  for (const code of root.querySelectorAll(
+    "pre > code:not(.language-mermaid)",
+  )) {
+    const copy = document.createElement("button");
+    copy.className = "copyCode";
+    copy.textContent = tr("复制", "Copy");
+    copy.onclick = async (ev) => {
+      ev.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(code.textContent || "");
+        copy.textContent = tr("已复制", "Copied");
+      } catch {
+        copy.textContent = tr("复制失败", "Failed");
+      }
+      setTimeout(() => (copy.textContent = tr("复制", "Copy")), 1600);
+    };
+    code.parentElement!.append(copy);
+  }
+  if (prefs.external)
+    for (const link of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      if (
+        !/^https:\/\//i.test(link.getAttribute("href") || "") ||
+        !/^@(audio|video)$/.test(link.textContent || "")
+      )
+        continue;
+      const player = document.createElement(
+        link.textContent === "@video" ? "video" : "audio",
+      );
+      player.controls = true;
+      player.preload = "none";
+      player.src = link.href;
+      link.replaceWith(player);
+    }
   for (const el of root.querySelectorAll<HTMLInputElement>("input")) {
     if (el.type !== "checkbox") el.remove();
     else el.disabled = true;

@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 mod github;
+mod services;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use github::{git, Session};
 use serde_json::Value;
@@ -76,6 +77,8 @@ fn main() {
         .manage(Session::default())
         .invoke_handler(tauri::generate_handler![
             git,
+            services::release,
+            services::assistant,
             file_action,
             inline_preview,
             open_token_page

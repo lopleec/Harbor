@@ -24,7 +24,7 @@ export async function signOut(login: string) {
 type Props = { done: () => void; back: () => void };
 export function AccountForm({ done, back }: Props) {
   const [device, start] = useState(false),
-    [remember, save] = useState(false);
+    [remember, save] = useState(true);
   const [openFailed, setOpenFailed] = useState(false);
   async function createToken() {
     setOpenFailed(false);
@@ -289,7 +289,10 @@ export function Repositories({
             disabled={s.busy}
             onClick={() => void open(row.repo, row.branch)}
           >
-            <span>{row.repo}</span>
+            <span>
+              <b>{row.repo.split("/")[1]}</b>
+              <small>{row.repo.split("/")[0]}</small>
+            </span>
             <small>
               {row.private ? tr("私有 · ", "Private · ") : ""}
               {row.branch}

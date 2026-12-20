@@ -49,7 +49,20 @@ try {
               ],
             };
           if (op === "connect")
-            return { login, repo, branch, items: [], head: "new" };
+            return {
+              login,
+              repo,
+              branch,
+              items: [
+                {
+                  path: "README.md",
+                  type: "blob",
+                  mode: "100644",
+                  sha: "first",
+                },
+              ],
+              head: "new",
+            };
           if (op === "disconnect") return {};
           throw Error(op);
         },
@@ -107,6 +120,39 @@ try {
     await page.locator(".repoResults button").first().click();
     await page.getByText("octo / docs", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.calls.at(-1).branch), "main");
+    assert.equal(await page.locator(".crumbs button").count(), 0);
+    await page.evaluate(() => {
+      const original = window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke = async (method, args) => {
+        if (method === "assistant")
+          return JSON.stringify({ op: "delete", path: "README.md" });
+        if (method === "release")
+          return { tag: "v99.0.0", file: "demo", notes: "Demo release" };
+        return original(method, args);
+      };
+    });
+    await page.locator("footer button").first().click();
+    await click("软件更新");
+    await click("检查更新");
+    await page.getByText("Demo release").waitFor();
+    await click("插件");
+    await page
+      .locator(".extras input[type=file]")
+      .setInputFiles("docs/plugins/meeting.json");
+    await click("启用");
+    await click("AI");
+    await page.getByRole("switch", { name: "启用 AI 助手" }).click();
+    await page.getByLabel("模型", { exact: true }).fill("mock");
+    await click("关闭");
+    await click("AI");
+    await page.locator(".rail textarea").fill("test");
+    await page.locator(".rail textarea").press("Enter");
+    await click("拒绝");
+    await page.getByText(/已拒绝/).waitFor();
+    assert(
+      !(await page.evaluate(() => window.calls.some((c) => c.op === "write"))),
+    );
+    await page.locator(".rail button").first().click();
     await page.locator(".repo").click();
     await click("断开连接");
     await page.getByText("octo / 选择仓库", { exact: true }).waitFor();
@@ -137,6 +183,8 @@ try {
       buffer: pdf,
     });
     await page.waitForSelector(".portable canvas[width]");
+    await click("更多操作");
+    assert(await page.locator(".portable canvas").isVisible());
     console.log(platform, "login, repo switch, branch, DOCX, PPTX, PDF OK");
     await page.close();
   }

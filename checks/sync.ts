@@ -113,3 +113,35 @@ test("sign-out keeps a conflicting draft and does not submit it", async () => {
   assert(!s.remote);
   assert.deepEqual(await get(key), { text: "draft", sha: "original" });
 });
+
+test("repositories open without a selection and cached reads validate the remote head", async () => {
+  const s = new Store();
+  let sha = "first",
+    fetches = 0;
+  const snapshot = () => ({
+    repo: "sample/docs",
+    branch: "main",
+    head: sha,
+    login: "test",
+    items: [{ type: "blob", path: "README.md", mode: "100644", sha }],
+  });
+  s.api = async (op: string, params: any) => {
+    if (op === "read") {
+      fetches++;
+      return { data: base64(encode(params.sha)) };
+    }
+    if (op === "poll" && params.head === sha) return { unchanged: true };
+    return snapshot();
+  };
+  await s.connect("sample/docs", "main", "test");
+  assert.equal(s.doc, undefined);
+  const e = s.snap.items[0];
+  await Promise.all([s.read(e), s.read(e)]);
+  assert.equal(fetches, 1);
+  sha = "second";
+  await s.navigate(e);
+  assert.equal((s.doc as { text: string } | undefined)?.text, "second");
+  assert.equal(fetches, 2);
+  s.clearCache();
+  assert.equal(s.cache.size, 0);
+});

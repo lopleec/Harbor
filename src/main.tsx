@@ -54,6 +54,9 @@ import {
 } from "./Preferences";
 import { Action } from "./menu";
 import "./appearance.css";
+import "./refine.css";
+import { Assistant, History, useRelease } from "./Extras";
+import { Sparkles, History as HistoryIcon } from "lucide-react";
 
 type Menu = { x: number; y: number; e?: Entry; repo?: boolean };
 type Dialog = {
@@ -65,6 +68,7 @@ type Dialog = {
     | "重命名"
     | "移动"
     | "删除"
+    | "提交"
     | "另存副本";
   e?: Entry;
   dir?: string;
@@ -105,6 +109,13 @@ function Form({ dialog, close }: { dialog: Dialog; close: () => void }) {
     );
   async function submit(data: FormData) {
     const v = String(data.get("value") || "").trim();
+    if (type === "提交") {
+      if (s.doc?.entry === e && (await s.flush(v))) {
+        close();
+        await s.poll();
+      } else setMsg(s.error || tr("文件已更改", "File changed"));
+      return;
+    }
     if (type !== "移动" && v.includes("/")) {
       setMsg(tr("名称不能有斜杠", "Names cannot contain a slash"));
       return;
@@ -124,17 +135,20 @@ function Form({ dialog, close }: { dialog: Dialog; close: () => void }) {
     });
     if (ok) close();
   }
-  const initial = e
-    ? name(e.path)
-    : type === "新建文件"
-      ? dialog.blank
-        ? ""
-        : t("未命名.md")
-      : type === "新建文件夹"
-        ? t("新建文件夹")
-        : type === "另存副本"
-          ? tr("副本-", "Copy-") + name(s.doc!.entry.path)
-          : "";
+  const initial =
+    type === "提交"
+      ? tr("更新 ", "Update ") + e!.path
+      : e
+        ? name(e.path)
+        : type === "新建文件"
+          ? dialog.blank
+            ? ""
+            : t("未命名.md")
+          : type === "新建文件夹"
+            ? t("新建文件夹")
+            : type === "另存副本"
+              ? tr("副本-", "Copy-") + name(s.doc!.entry.path)
+              : "";
   return (
     <div
       className="shade"
@@ -193,7 +207,9 @@ function Form({ dialog, close }: { dialog: Dialog; close: () => void }) {
           </div>
         ) : (
           <label>
-            {(dir || parent(e?.path || "") || t("根目录")) + " /"}
+            {type === "提交"
+              ? tr("提交说明", "Commit message")
+              : (dir || parent(e?.path || "") || t("根目录")) + " /"}
             <input ref={field} name="value" defaultValue={initial} required />
           </label>
         )}
@@ -217,6 +233,21 @@ function App() {
   useSyncExternalStore(s.subscribe, () => s.version);
   useAppearance();
   const [welcome, setWelcome] = useState(!localStorage.getItem("onboarded"));
+  const [refreshing, refresh] = useState(false);
+  const latest = useRelease();
+  const [rail, panel] = useState<"ai" | "history">(),
+    [renaming, rename] = useState(false);
+  useEffect(() => {
+    const ai = () => {
+      if (prefs.aiEnabled) panel("ai");
+    };
+    window.addEventListener("harbor-ai", ai);
+    return () => window.removeEventListener("harbor-ai", ai);
+  }, []);
+  useEffect(() => {
+    rename(false);
+    if (rail === "history") panel(undefined);
+  }, [s.doc?.entry.path]);
   const [dialog, setDialog] = useState<Dialog>();
   const [menu, setMenu] = useState<Menu>();
   const [q, search] = useState("");
@@ -269,13 +300,28 @@ function App() {
     s.emit();
   };
   const sync = async () => {
+    if (refreshing) return;
     if (s.remote && s.grant.readonly) {
-      await s.poll();
+      refresh(true);
+      try {
+        await s.poll();
+      } finally {
+        refresh(false);
+      }
       return;
     }
-    if (await s.flush()) {
-      s.error = "";
-      await s.poll();
+    if (s.remote && s.doc?.dirty && !s.auto) {
+      setDialog({ type: "提交", e: s.doc.entry });
+      return;
+    }
+    refresh(true);
+    try {
+      if (await s.flush()) {
+        s.error = "";
+        await s.poll();
+      }
+    } finally {
+      refresh(false);
     }
   };
   const connect = () => open({ type: "连接 GitHub" });
@@ -515,7 +561,9 @@ function App() {
           : s.dir;
   const switchable =
     doc?.text !== undefined &&
-    ((markdown(p) && prefs.mode !== "merged" && !s.grant.readonly) ||
+    ((markdown(p) &&
+      !["merged", "rich"].includes(prefs.mode) &&
+      !s.grant.readonly) ||
       ["csv", "tsv"].includes(ext(p)));
   const sidebarButton = (
     <button
@@ -655,6 +703,7 @@ function App() {
             onClick={() => open({ type: "设置" })}
           >
             <Settings />
+            {latest && <small>{latest}</small>}
           </button>
           {s.remote && (
             <button onClick={connect}>
@@ -665,8 +714,8 @@ function App() {
           )}
           <i />
           <button onClick={sync} title={t("立即同步") + shortcut(" ⌘S")}>
-            {s.syncing || s.busy ? (
-              <LoaderCircle className="spin" />
+            {refreshing || s.syncing || s.busy ? (
+              <span className="spin wheel" />
             ) : s.error || s.conflict ? (
               <CloudOff />
             ) : s.remote ? (
@@ -728,8 +777,67 @@ function App() {
             <ArrowRight />
           </button>
           <div className="crumbs" data-tauri-drag-region title={p}>
-            {p.split("/").join("   /   ")}
+            {doc && (
+              <>
+                {parent(p) && (
+                  <span>{parent(p).split("/").join(" / ")} / </span>
+                )}
+                {renaming ? (
+                  <input
+                    autoFocus
+                    defaultValue={name(p)}
+                    onFocus={(e) =>
+                      e.target.setSelectionRange(
+                        0,
+                        name(p).lastIndexOf(".") > 0
+                          ? name(p).lastIndexOf(".")
+                          : name(p).length,
+                      )
+                    }
+                    onBlur={() => rename(false)}
+                    onKeyDown={async (e) => {
+                      if (e.key === "Escape") rename(false);
+                      if (e.key !== "Enter" || e.nativeEvent.isComposing)
+                        return;
+                      const value = e.currentTarget.value.trim();
+                      if (!value || value.includes("/") || value === name(p))
+                        return rename(false);
+                      rename(false);
+                      if ((await s.leave()) && s.doc === doc)
+                        await s.run(() =>
+                          s.mutate(doc.entry, join(parent(p), value)),
+                        );
+                    }}
+                  />
+                ) : (
+                  <button
+                    disabled={s.grant.readonly}
+                    aria-label={t("重命名")}
+                    title={t("重命名")}
+                    onClick={() => rename(true)}
+                  >
+                    {name(p)}
+                  </button>
+                )}
+              </>
+            )}
           </div>
+          {s.remote && doc?.text !== undefined && (
+            <button
+              title={tr("版本历史", "File history")}
+              onClick={() => panel(rail === "history" ? undefined : "history")}
+            >
+              <HistoryIcon />
+            </button>
+          )}
+          {prefs.aiEnabled && (
+            <button
+              title="AI"
+              onClick={() => panel(rail === "ai" ? undefined : "ai")}
+            >
+              <Sparkles />
+            </button>
+          )}
           {switchable && (
             <div className="modes">
               {["编辑", "预览"].map((v, i) => (
@@ -795,11 +903,13 @@ function App() {
               t("正在打开…")
             ) : (
               <div className="start">
-                <FileText />
+                {s.account && !s.remote ? <GitBranch /> : <FileText />}
                 <h2>
-                  {s.snap.items.length
-                    ? t("选择文件")
-                    : tr("还没有文件", "No files yet")}
+                  {s.account && !s.remote
+                    ? tr("打开一个仓库", "Open a repository")
+                    : s.snap.items.length
+                      ? t("选择文件")
+                      : tr("还没有文件", "No files yet")}
                 </h2>
                 {s.account && !s.remote && (
                   <button onClick={connect}>
@@ -829,6 +939,22 @@ function App() {
         )}
         {(s.busy || s.loading) && <div className="loading" />}
       </main>
+      {rail === "ai" && prefs.aiEnabled && (
+        <Assistant
+          key={JSON.stringify([
+            s.snap.login,
+            s.snap.repo,
+            s.snap.branch,
+            prefs.aiUrl,
+            prefs.aiPolicy,
+            prefs.aiModel,
+          ])}
+          close={() => panel(undefined)}
+        />
+      )}
+      {rail === "history" && doc && s.remote && (
+        <History key={p} doc={doc} close={() => panel(undefined)} />
+      )}
       {menu && (
         <div
           className="menu"

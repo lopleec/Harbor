@@ -1,0 +1,323 @@
+.app aside {
+  border: 0;
+}
+.app header,
+.app footer,
+.tools,
+.setting,
+.tabs,
+.repoResults {
+  border: 0;
+}
+.app header {
+  height: 40px;
+}
+.app header button,
+.app footer button,
+.tools button {
+  min-height: 26px;
+}
+.app .repo {
+  font-size: var(--ui);
+  font-weight: 590;
+}
+.app .crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow: hidden;
+}
+.crumbs span,
+.crumbs button,
+.rail strong,
+.repoResults b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.crumbs button {
+  display: block;
+  color: var(--ink);
+  font-weight: 550;
+  padding: 2px 6px;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.crumbs input {
+  width: min(250px, 100%);
+  height: 28px;
+}
+.app .tools {
+  padding: 3px 14px;
+  color: var(--muted);
+  gap: 1px;
+}
+.tools button svg {
+  width: 15px;
+  height: 15px;
+}
+.tools button:nth-child(n) {
+  margin: 0;
+}
+.tools button:is(:nth-child(4), :nth-child(8), :nth-child(12)) {
+  margin-left: 6px;
+}
+.app .start {
+  width: 240px;
+}
+.app .start > svg {
+  width: 32px;
+  height: 32px;
+  color: var(--muted);
+  stroke-width: 1.4;
+}
+.app .start h2 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  margin: 14px 0 22px;
+}
+.app .start button {
+  font-size: 13px;
+  min-height: 35px;
+}
+.repoResults button {
+  height: 49px;
+  padding: 5px 12px;
+  gap: 14px;
+  text-align: left;
+}
+.repoResults button span {
+  display: grid;
+  gap: 3px;
+}
+.repoResults small {
+  font-size: 12px;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.repoResults span small {
+  max-width: none;
+}
+.repoResults b {
+  font-size: 13px;
+  font-weight: 560;
+}
+.repoResults button:hover {
+  background: var(--surface);
+}
+.deviceCode strong {
+  user-select: text;
+}
+.app .wheel {
+  display: inline-block;
+  box-sizing: border-box;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border-radius: 50%;
+  transform-origin: center;
+}
+.app .preferences {
+  height: min(562px, 92vh);
+  font-size: 13px;
+}
+.page h2 {
+  font-size: 17px;
+}
+.page .setting {
+  min-height: 45px;
+}
+.tabs {
+  overflow: auto;
+}
+.page p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.extras label {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+}
+.extras input,
+.extras pre {
+  width: 100%;
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(325px, 31vw);
+  flex: none;
+  padding: 14px;
+  background: var(--subtle);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rail > div:not(.feed) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rail small {
+  color: var(--muted);
+}
+.rail .feed {
+  overflow: auto;
+  flex: 1;
+  user-select: text;
+  line-height: 1.6;
+}
+.rail .feed p,
+.rail pre,
+.extras pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rail textarea {
+  min-height: 76px;
+  flex: 1;
+  resize: vertical;
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  padding: 10px;
+}
+.rail .revision {
+  display: grid;
+  text-align: left;
+  width: 100%;
+  padding: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: stretch;
+}
+.rail .revision b {
+  font-weight: 520;
+}
+.app .plain .cm-gutters,
+.app .plain .cm-gutter,
+.app .plain .cm-gutterElement,
+.app .plain .cm-gutterElement:hover {
+  background: transparent !important;
+  border: 0 !important;
+}
+.app .cm-foldGutter .cm-gutterElement {
+  cursor: default;
+  padding: 0 3px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.foldArrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: calc(var(--body) * var(--leading));
+  color: var(--muted);
+  cursor: pointer;
+  font: 16px system-ui;
+}
+.foldArrow:hover {
+  color: var(--accent);
+}
+.merged .cm-scroller {
+  max-width: 1020px;
+  margin: auto;
+}
+.merged .cm-content {
+  padding-inline: 8px !important;
+}
+.merged .cm-gutters {
+  margin-left: 8px;
+}
+.merged article.block {
+  max-width: 100%;
+  line-height: var(--leading);
+}
+.merged article.block:is(:has(> h1), :has(> h2)) {
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+}
+.merged .cm-line:has(article) {
+  line-height: inherit;
+}
+article h1 {
+  font-size: 1.82em;
+}
+article h2 {
+  font-size: 1.42em;
+}
+article blockquote {
+  margin: 1em 0;
+  border-left: 3px solid var(--muted);
+  padding: 2px 0 2px 16px;
+  background: none;
+}
+article pre {
+  position: relative;
+  background: var(--surface);
+  padding: 18px 66px 18px 18px;
+  border-radius: 9px;
+  overflow: auto;
+  text-align: left;
+  font:
+    13px/1.65 ui-monospace,
+    monospace;
+}
+article pre code {
+  background: none;
+  padding: 0;
+  font: inherit;
+}
+article audio,
+article video {
+  max-width: 100%;
+}
+.copyCode {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  color: var(--muted);
+  font: 12px system-ui;
+  background: var(--paper);
+  padding: 4px 8px;
+}
+.slash {
+  overflow: auto;
+  font-size: 13px;
+}
+.slash button.active {
+  background: var(--blue);
+}
+.visual .tiptap {
+  outline: 0;
+  min-height: 65vh;
+  user-select: text;
+}
+.visual .tiptap p {
+  margin: 0.55em 0;
+}
+.visual ul[data-type="taskList"] {
+  list-style: none;
+  padding: 0;
+}
+.visual ul[data-type="taskList"] li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.visual .ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+}

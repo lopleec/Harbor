@@ -32,8 +32,9 @@ try {
     "# 标题测试\n\n**内容**\n\n## 子标题\n\n这是段落。",
   );
   await page.keyboard.press("Meta+Home");
-  await page.locator(".heading1").waitFor();
-  assert(!(await editor.innerText()).includes("#"));
+  await page.locator(".block h2").waitFor();
+  assert((await editor.innerText()).includes("# 标题测试"));
+  assert.equal(await page.locator(".block strong").innerText(), "内容");
   assert.equal(await page.locator(".modes").count(), 0);
   await page
     .locator(".cm-foldGutter .cm-gutterElement")
@@ -181,6 +182,44 @@ try {
     () => document.querySelector("article img")?.naturalWidth > 0,
   );
   console.log("File upload & persistence OK");
+  await page.locator(".actions [title='新建文件 ⌘N']").click();
+  await page.locator(".shade input").first().fill("visual.md");
+  await click("确定");
+  await page
+    .locator(".crumbs button")
+    .filter({ hasText: "visual.md" })
+    .waitFor();
+  await page.locator(".shade").waitFor({ state: "hidden" });
+  await editor.click();
+  await page.keyboard.type("/");
+  await page.locator(".slash").waitFor();
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("Test\n\nBody\n\n$$\nx^2\n$$\n");
+  await click("设置 ⌘,");
+  await click("编辑器");
+  await click("无感");
+  await click("关闭");
+  await page.locator(".visual h1").waitFor();
+  assert.equal(await page.locator(".visual h1").innerText(), "Test");
+  await page.locator(".visual .katex").waitFor();
+  await page.locator(".visual h1").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await click("设置 ⌘,");
+  await click("编辑器");
+  await click("源码");
+  await click("关闭");
+  await page.waitForFunction(() =>
+    document.querySelector(".source")?.innerText.includes("x^2"),
+  );
+  await page.locator(".crumbs button").click();
+  await page.locator(".crumbs input").fill("renamed.md");
+  await page.keyboard.press("Enter");
+  await page
+    .locator(".crumbs button")
+    .filter({ hasText: "renamed.md" })
+    .waitFor();
+  console.log("Slash, visual editing, math preservation, inline rename OK");
 } catch (e) {
   console.error(e);
   process.exitCode = 1;

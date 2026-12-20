@@ -1,5 +1,8 @@
 import { mac } from "./platform";
 import { lazy, Suspense } from "react";
+const Rich = lazy(() => import("./Rich"));
+import { jsonParseLinter } from "@codemirror/lang-json";
+import { linter } from "@codemirror/lint";
 const PortablePreview = lazy(() => import("./PortablePreview"));
 import { useEffect, useRef, useState, useMemo } from "react";
 import CodeMirror from "@uiw/react-codemirror";
@@ -39,9 +42,16 @@ function Code({ doc }: { doc: Doc }) {
     () => [
       ...(prefs.wrap ? [EditorView.lineWrapping] : []),
       ...(ext(file) === "txt" ? sectionFolds : []),
-      ...lang,
+      EditorView.contentAttributes.of({
+        spellcheck: String(prefs.spell && ext(file) === "txt"),
+        autocorrect: prefs.spell && ext(file) === "txt" ? "on" : "off",
+      }),
+      ...(prefs.syntax ? lang : []),
+      ...(prefs.syntax && ext(file) === "json"
+        ? [linter(jsonParseLinter())]
+        : []),
     ],
-    [lang, prefs.wrap],
+    [lang, prefs.wrap, prefs.syntax, prefs.spell],
   );
   const plain = markdown(file) || ext(file) === "txt";
   return (
@@ -59,7 +69,7 @@ function Code({ doc }: { doc: Doc }) {
         lineNumbers: prefs.numbers && !plain,
         foldGutter: !plain,
         highlightActiveLine: !plain,
-        autocompletion: !plain,
+        autocompletion: prefs.syntax && !plain,
       }}
       onChange={(v) => s.change(v)}
     />
@@ -165,9 +175,13 @@ export function Document({ doc, hidden }: { doc: Doc; hidden: boolean }) {
   const path = doc.entry.path;
   if (doc.text !== undefined) {
     if (markdown(path))
-      return (prefs.mode !== "merged" && s.preview) ||
+      return (!["merged", "rich"].includes(prefs.mode) && s.preview) ||
         (s.remote && s.grant.readonly) ? (
         <Article doc={doc} />
+      ) : prefs.mode === "rich" ? (
+        <Suspense fallback={null}>
+          <Rich key={String(prefs.spell) + prefs.external} doc={doc} />
+        </Suspense>
       ) : (
         <MarkdownEditor key={prefs.mode + String(prefs.external)} doc={doc} />
       );
@@ -177,7 +191,7 @@ export function Document({ doc, hidden }: { doc: Doc; hidden: boolean }) {
   }
   if (/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(path))
     return <Photo doc={doc} />;
-  if (!mac)
+  if (!mac || ext(path) === "pdf")
     return (
       <Suspense fallback={null}>
         <PortablePreview key={doc.entry.sha} doc={doc} />

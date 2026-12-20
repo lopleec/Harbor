@@ -9,11 +9,29 @@ export type Preferences = {
   interval: number;
   lineHeight: number;
   size: number;
-  mode: "merged" | "split" | "source";
+  mode: "rich" | "merged" | "split" | "source";
   embed: boolean;
   external: boolean;
   grants: Record<string, { push: boolean; pull: boolean; readonly: boolean }>;
   delay: number;
+  slash: boolean;
+  syntax: boolean;
+  spell: boolean;
+  cache: boolean;
+  preload: boolean;
+  prefix: string;
+  checkUpdates: boolean;
+  aiEnabled: boolean;
+  aiUrl: string;
+  aiModel: string;
+  aiFormat: "openai" | "anthropic";
+  aiPolicy: "manual" | "danger" | "full";
+  plugins: {
+    id: string;
+    name: string;
+    enabled: boolean;
+    commands: { title: string; insert: string }[];
+  }[];
 };
 export const prefs: Preferences = {
   language: "auto",
@@ -25,7 +43,20 @@ export const prefs: Preferences = {
   reopen: true,
   interval: 5,
   lineHeight: 1.7,
-  size: 16,
+  size: 15,
+  slash: true,
+  syntax: true,
+  spell: true,
+  cache: true,
+  preload: false,
+  prefix: "",
+  checkUpdates: false,
+  aiEnabled: false,
+  aiUrl: "https://api.openai.com/v1/chat/completions",
+  aiModel: "",
+  aiFormat: "openai",
+  aiPolicy: "manual",
+  plugins: [],
   mode: "merged",
   embed: true,
   external: false,

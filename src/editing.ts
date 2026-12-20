@@ -60,7 +60,8 @@ function compute(state: EditorState) {
   function close(level: number, to: number) {
     while (stack.length && stack[stack.length - 1].depth >= level) {
       const prev = stack.pop()!;
-      if (to > prev.end + 1) map.set(prev.end, to);
+      if (to > prev.end + 1 && doc.sliceString(prev.end, to).trim())
+        map.set(prev.end, to);
     }
   }
   let fence = "",
@@ -102,7 +103,14 @@ function compute(state: EditorState) {
 }
 export const sectionFolds = [
   regions,
-  foldGutter(),
+  foldGutter({
+    markerDOM(open) {
+      const span = document.createElement("span");
+      span.className = "foldArrow";
+      span.textContent = open ? "⌄" : "›";
+      return span;
+    },
+  }),
   foldService.of((state, _, end) => {
     const to = state.field(regions).get(end);
     return to ? { from: end, to } : null;
