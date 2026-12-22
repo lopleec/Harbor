@@ -141,10 +141,6 @@ button span,
   flex: 1;
   color: var(--ink);
 }
-.search:focus-within {
-  border-color: #6299e4;
-  box-shadow: 0 0 0 2px #3b82f620;
-}
 .actions,
 footer,
 .bar,
@@ -439,11 +435,6 @@ select {
   padding: 8px 10px;
   margin-top: 6px;
 }
-form input:focus,
-select:focus {
-  border-color: var(--accent);
-  outline: 1px solid var(--accent);
-}
 input[type="checkbox"] {
   width: 17px;
   height: 17px;
@@ -584,17 +575,6 @@ form h3 {
   border-left: 1px solid var(--line);
   min-width: 0;
 }
-.split article {
-  font-size: calc(var(--body) - 1px);
-}
-.split article h1 {
-  font-size: 1.95em;
-}
-.merged .cm-content {
-  font-family: -apple-system, "PingFang SC", sans-serif;
-  max-width: 960px;
-  margin: auto;
-}
 .block {
   padding: 0;
   font-size: var(--body);
@@ -632,21 +612,6 @@ article input[type="checkbox"] {
 
 .row {
   min-height: 0;
-}
-.merged .cm-line.heading1 {
-  font-size: 2em;
-  line-height: 1.35;
-}
-.merged .cm-line.heading2 {
-  font-size: 1.5em;
-  line-height: 1.35;
-}
-.merged .cm-line span {
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-}
-.merged .cm-line:is(.heading1, .heading2) span {
-  text-decoration: none;
 }
 .crumbs {
   font-size: var(--ui);

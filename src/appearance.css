@@ -106,35 +106,6 @@ article,
 .block {
   line-height: var(--leading);
 }
-.merged .cm-content {
-  font-size: var(--body);
-  line-height: var(--leading);
-}
-.merged .cm-line.heading3 {
-  font-size: 1.25em;
-  font-weight: 600;
-}
-.merged .cm-line.heading4 {
-  font-size: 1.1em;
-  font-weight: 600;
-}
-.merged .cm-line:is(.heading5, .heading6) {
-  font-weight: 600;
-}
-.merged .cm-line span {
-  text-decoration: none;
-}
-.merged .cm-line {
-  padding-inline: 0;
-}
-.merged .cm-line,
-.merged .cm-line span {
-  font-family: inherit;
-}
-.merged .cm-gutters {
-  background: var(--paper) !important;
-  border: 0;
-}
 .cm-editor .cm-activeLineGutter {
   background: var(--hover);
 }

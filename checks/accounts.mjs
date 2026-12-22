@@ -63,6 +63,10 @@ try {
               ],
               head: "new",
             };
+          if (op === "read")
+            return {
+              data: btoa("# Test heading\n\n1. " + "Long line ".repeat(55)),
+            };
           if (op === "disconnect") return {};
           throw Error(op);
         },
@@ -132,6 +136,25 @@ try {
       };
     });
     await page.locator("footer button").first().click();
+    await click("关闭");
+    await click("README.md");
+    const heading = page.locator(".merged .block h1");
+    await heading.waitFor();
+    const left = (await heading.boundingBox()).x;
+    const toggleReadOnly = async () => {
+      await page.locator("footer button").first().click();
+      await click("同步与权限");
+      await page.getByRole("switch", { name: "只读，禁止写入仓库" }).click();
+      await click("关闭");
+    };
+    await toggleReadOnly();
+    const preview = page.locator(".prose h1");
+    await preview.waitFor();
+    assert(Math.abs((await preview.boundingBox()).x - left) < 1);
+    assert.equal(await page.locator(".cm-content").count(), 0);
+    await toggleReadOnly();
+    await heading.waitFor();
+    await page.locator("footer button").first().click();
     await click("软件更新");
     await click("检查更新");
     await page.getByText("Demo release").waitFor();
@@ -153,6 +176,66 @@ try {
       !(await page.evaluate(() => window.calls.some((c) => c.op === "write"))),
     );
     await page.locator(".rail button").first().click();
+    await page.evaluate(() => {
+      window.confirm = () => {
+        throw Error("Unexpected native dialog");
+      };
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      let fail = true;
+      window.__TAURI_INTERNALS__.invoke = async (method, args) => {
+        if (method === "git") {
+          const { op, sha, repo, branch } = args.input;
+          if (op === "write") throw Error("CONFLICT");
+          if (op === "poll")
+            return {
+              repo,
+              branch,
+              head: "changed",
+              items: [
+                {
+                  path: "README.md",
+                  type: "blob",
+                  mode: "100644",
+                  sha: "latest",
+                },
+              ],
+            };
+          if (op === "read" && sha === "latest") {
+            if (fail) {
+              fail = false;
+              throw Error("Simulated offline");
+            }
+            return { data: btoa("# Remote content") };
+          }
+        }
+        return invoke(method, args);
+      };
+    });
+    await heading.click();
+    await page.keyboard.insertText("LOCAL");
+    await page.locator("footer button").last().click();
+    await page.locator("form .primary").click();
+    await click("载入远端");
+    await click("取消");
+    assert((await page.locator(".cm-content").innerText()).includes("LOCAL"));
+    await click("载入远端");
+    await click("确认载入");
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Simulated offline" })
+      .waitFor();
+    assert((await page.locator(".cm-content").innerText()).includes("LOCAL"));
+    await click("确认载入");
+    await page.locator(".bar").waitFor({ state: "detached" });
+    await page
+      .locator(".merged .block h1")
+      .filter({ hasText: "Remote content" })
+      .waitFor();
+    assert(!(await page.locator(".cm-content").innerText()).includes("LOCAL"));
+    console.log(
+      platform,
+      "Conflict cancellation, failed download and retry OK",
+    );
     await page.locator(".repo").click();
     await click("断开连接");
     await page.getByText("octo / 选择仓库", { exact: true }).waitFor();

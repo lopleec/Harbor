@@ -37,8 +37,7 @@ try {
   assert.equal(await page.locator(".block strong").innerText(), "内容");
   assert.equal(await page.locator(".modes").count(), 0);
   await page
-    .locator(".cm-foldGutter .cm-gutterElement")
-    .filter({ hasText: /[⌄›⌃∨▾⌄]/ })
+    .locator(".cm-foldGutter .foldArrow")
     .first()
     .click({ timeout: 1000 })
     .catch(async () => {
@@ -213,7 +212,20 @@ try {
     document.querySelector(".source")?.innerText.includes("x^2"),
   );
   await page.locator(".crumbs button").click();
-  await page.locator(".crumbs input").fill("renamed.md");
+  const rename = page.locator(".crumbs input");
+  assert.deepEqual(
+    await rename.evaluate((e) => [e.selectionStart, e.selectionEnd]),
+    [0, 6],
+  );
+  await rename.fill("invalid/name");
+  await rename.press("Enter");
+  await page.locator("#renameError").waitFor();
+  await rename.press("Escape");
+  await page.locator(".crumbs button").click();
+  await rename.fill("试用.md");
+  await page.locator(".renameField button").click();
+  await page.locator(".crumbs button").filter({ hasText: "试用.md" }).click();
+  await rename.fill("renamed.md");
   await page.keyboard.press("Enter");
   await page
     .locator(".crumbs button")

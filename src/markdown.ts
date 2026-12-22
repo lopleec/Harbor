@@ -113,6 +113,7 @@ export function hydrate(root: HTMLElement, path: string) {
   for (const code of root.querySelectorAll(
     "pre > code:not(.language-mermaid)",
   )) {
+    if(code.parentElement?.querySelector(".copyCode")) continue;
     const copy = document.createElement("button");
     copy.className = "copyCode";
     copy.textContent = tr("复制", "Copy");

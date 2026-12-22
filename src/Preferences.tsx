@@ -1,4 +1,5 @@
-import { AISettings, Plugins, Updates } from "./Extras";
+import { AISettings, Updates } from "./Extras";
+import {Plugins,About} from "./Catalog";
 import { Sparkles, Puzzle, Database, Download } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { mac, shortcut } from "./platform";
@@ -58,8 +59,8 @@ export function useAppearance() {
   }, [prefs.language]);
 }
 export function update(values: Partial<Preferences>) {
+  localStorage.setItem("prefs", JSON.stringify({...prefs,...values}));
   Object.assign(prefs, values);
-  localStorage.setItem("prefs", JSON.stringify(prefs));
   s.emit();
 }
 function Choice({
@@ -402,7 +403,7 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                 )}
                 {tab === 7 && <Plugins change={update} />}
                 {tab === 8 && (
-                  <>
+                  <><About/>
                     <Toggle
                       label={tr("启动时检查更新", "Check on startup")}
                       value={prefs.checkUpdates}
@@ -415,6 +416,7 @@ export function PreferencesPanel({ close }: { close: () => void }) {
                   <label className="setting">
                     {tr("提交消息前缀", "Commit prefix")}
                     <input
+                      placeholder={tr("可选，例如 docs","Optional, e.g. docs")}
                       maxLength={60}
                       value={prefs.prefix}
                       onChange={(e) => update({ prefix: e.target.value })}

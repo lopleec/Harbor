@@ -1,5 +1,6 @@
+import { pluginCommands } from "./plugins";
 import { shortcut } from "./platform";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { Decoration, EditorView, WidgetType, keymap } from "@codemirror/view";
 import { StateField, EditorState, Prec } from "@codemirror/state";
@@ -43,12 +44,17 @@ class Block extends WidgetType {
   constructor(
     readonly html: string,
     readonly from: number,
+    readonly to: number,
     readonly path: string,
   ) {
     super();
   }
   eq(other: Block) {
-    return other.html === this.html && other.from === this.from;
+    return (
+      other.html === this.html &&
+      other.from === this.from &&
+      other.to === this.to
+    );
   }
   toDOM(view: EditorView) {
     const node = document.createElement("article");
@@ -63,7 +69,9 @@ class Block extends WidgetType {
       const idx = boxes.indexOf(ev.target as Element);
       if (idx >= 0) {
         const hit = Array.from(
-          view.state.sliceDoc(this.from).matchAll(/^\s*[-*+] \[([ xX])\]/gm),
+          view.state
+            .sliceDoc(this.from, this.to)
+            .matchAll(/^\s*[-*+] \[([ xX])\]/gm),
         )[idx];
         if (hit) {
           const at = this.from + hit.index! + hit[0].length - 2;
@@ -82,11 +90,40 @@ class Block extends WidgetType {
       if (target) {
         const index = Array.from(node.querySelectorAll("li")).indexOf(target);
         const hit = Array.from(
-          view.state.sliceDoc(this.from).matchAll(/^\s*(?:[-*+]|\d+\.)\s+/gm),
+          view.state
+            .sliceDoc(this.from, this.to)
+            .matchAll(/^\s*(?:[-*+]|\d+\.)\s+/gm),
         )[index];
         if (hit) at += hit.index! + hit[0].length;
       }
-      view.dispatch({ selection: { anchor: at } });
+      // Map a click within rendered prose to the matching text run in the source.
+      const point = document.caretPositionFromPoint?.(ev.clientX, ev.clientY);
+      const range = point
+        ? null
+        : document.caretRangeFromPoint?.(ev.clientX, ev.clientY);
+      const text = point?.offsetNode ?? range?.startContainer;
+      const offset = point?.offset ?? range?.startOffset;
+      const source = view.state.sliceDoc(this.from, this.to);
+      if (
+        text?.nodeType === Node.TEXT_NODE &&
+        offset != null &&
+        node.contains(text)
+      ) {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let cursor = 0;
+        while (walker.nextNode()) {
+          const run = walker.currentNode.textContent ?? "";
+          const index = source.indexOf(run, cursor);
+          if (index >= 0) {
+            if (walker.currentNode === text) {
+              at = this.from + index + offset;
+              break;
+            }
+            cursor = index + run.length;
+          }
+        }
+      }
+      view.dispatch({ selection: { anchor: Math.min(at, this.to) } });
       view.focus();
     });
     return node;
@@ -118,6 +155,10 @@ function live(path: string, expand: (v: string) => string) {
         b = state.doc.line(Math.min(state.doc.lines, t.map[1])).to;
       end = t.map[1];
       if (insideFold(a, b)) continue;
+      if (t.type === "heading_open")
+        blocks.push(
+          Decoration.line({ class: "heading" + t.tag.slice(1) }).range(a),
+        );
       if (
         b <= a ||
         (state.field(focused) &&
@@ -135,7 +176,7 @@ function live(path: string, expand: (v: string) => string) {
       if (html)
         blocks.push(
           Decoration.replace({
-            widget: new Block(html, a, path),
+            widget: new Block(html.trim(), a, b, path),
             block: t.type !== "heading_open",
           }).range(a, b),
         );
@@ -214,19 +255,10 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
       b,
       c,
     ]),
-    ...prefs.plugins
-      .filter((p) => p.enabled)
-      .flatMap((p) =>
-        p.commands.map(
-          ({ title, insert }): [string, typeof Bold, string, string] => [
-            title,
-            Puzzle,
-            insert,
-            "",
-          ],
-        ),
-      ),
   ];
+  const pluginStart = ops.length;
+  const commands = pluginCommands(prefs.plugins);
+  for (const c of commands) ops.push([c.title, Puzzle, "", ""]);
   if (prefs.aiEnabled) ops.push(["AI", Sparkles, "", ""]);
   const [query, filter] = useState(""),
     [active, select] = useState(0);
@@ -240,7 +272,7 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
     y: number;
     typed: boolean;
   } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!slash) return;
     const close = () => setSlash(null);
     const key = (ev: KeyboardEvent) => {
@@ -300,7 +332,12 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
   useEffect(() => {
     setValue(codec.initial);
   }, [codec]);
-  function insert(before: string, after = "", removeSlash = false) {
+  function insert(
+    before: string,
+    after = "",
+    removeSlash = false,
+    replaceSelection = false,
+  ) {
     const v = ref.current;
     if (!v) return;
     const { from, to } = v.state.selection.main;
@@ -310,7 +347,8 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
         (v.state.sliceDoc(line.from, from).match(/\/[^\s/]*$/u)?.[0].length ??
           0)
       : from;
-    const selection = v.state.sliceDoc(from, to);
+    const selection = replaceSelection ? "" : v.state.sliceDoc(from, to);
+    before = before.replace(/\r\n?/g, "\n");
     const pos = start + before.length;
     v.dispatch({
       changes: {
@@ -337,6 +375,17 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
       return;
     }
     const v = ref.current;
+    const plugin = commands[i - pluginStart];
+    if (v && plugin) {
+      const { from, to } = v.state.selection.main;
+      const text = plugin.render(
+        doc.entry.path,
+        s.snap,
+        plugin.selection ? v.state.sliceDoc(from, to) : "",
+      );
+      if (text) insert(text, "", slash, plugin.selection);
+      return;
+    }
     if (v && (i === 0 || i === 1) && !slash) {
       const line = v.state.doc.lineAt(v.state.selection.main.head);
       const prefix = line.text.match(/^#{1,6}\s+/)?.[0] || "";
@@ -540,12 +589,12 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
             match &&
             head === line.to &&
             u.state.selection.main.empty
-          )
+          ) {
+            filter(match[1]);
+            select(0);
             requestAnimationFrame(() => {
               if (!u.view.dom.isConnected || u.view.state.doc !== u.state.doc)
                 return;
-              filter(match[1]);
-              select(0);
               const rect = u.view.coordsAtPos(head);
               if (rect)
                 setSlash({
@@ -554,7 +603,7 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
                   y: Math.min(innerHeight - 320, rect.bottom + 5),
                 });
             });
-          else setSlash(null);
+          } else setSlash(null);
         }
       }),
     ],
@@ -634,6 +683,7 @@ export function MarkdownEditor({ doc }: { doc: Doc }) {
           extensions={extensions}
           onCreateEditor={(v) => (ref.current = v)}
           basicSetup={{
+            drawSelection: false,
             lineNumbers: !merged && prefs.numbers,
             foldGutter: false,
             highlightActiveLine: false,

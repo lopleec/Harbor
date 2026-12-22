@@ -69,8 +69,7 @@ const dictionary: Record<string, string> = {
   更多操作: "More actions",
   远端文件有改动: "The remote file changed",
   载入远端: "Load remote",
-  "放弃本地修改，载入远端版本？":
-    "Discard local edits and reload the remote file?",
+  文件已更改: "File changed",
   "正在打开…": "Opening…",
   选择文件: "Select a file",
   "导出…": "Export…",

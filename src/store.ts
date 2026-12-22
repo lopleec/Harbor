@@ -92,6 +92,7 @@ export class Store {
   syncing = false;
   error = "";
   conflict = false;
+  reloadId = 0;
   loading = true;
   expanded = new Set<string>();
   dir = "";
@@ -665,15 +666,52 @@ export class Store {
       this.emit();
     }
   }
-  async resolve(copy?: string) {
-    const d = this.doc!,
+  async resolve(copy?: string, acceptDeletion = false) {
+    const d = this.doc,
       key = this.key;
-    this.snap = await this.api("poll");
-    if (copy) await this.mutate(undefined, copy, docBytes(d));
+    if (!d || !this.conflict || !this.remote) throw Error("文件已更改");
+    const revision = d.rev;
+    const next: Snap = await this.api("poll");
+    if (
+      next.repo !== this.snap.repo ||
+      next.branch !== this.snap.branch ||
+      !Array.isArray(next.items)
+    )
+      throw Error("远端目录已变化，请刷新后重试");
+    const entry = next.items.find((item) => item.path === d.entry.path);
+    if (!copy && !entry && !acceptDeletion) return "removed";
+    if (acceptDeletion && entry) throw Error("远端目录已变化，请刷新后重试");
+    // Finish all remote reads and decoding before removing the only local draft.
+    const bytes = !copy && entry ? await this.read(entry) : undefined;
+    const remoteDoc: Doc | undefined =
+      bytes && entry
+        ? {
+            entry,
+            bytes,
+            text: decode(bytes, entry.path),
+            dirty: false,
+            rev: 0,
+            bom: bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191,
+          }
+        : undefined;
+    if (this.doc !== d || d.rev !== revision || key !== this.key)
+      throw Error("文件已更改");
+    if (copy) {
+      this.snap = next;
+      await this.mutate(undefined, copy, docBytes(d));
+    }
     await del(key);
-    await this.countDrafts();
-    if (!copy) await this.load(this.find(d.entry.path));
+    if (!copy) {
+      this.snap = next;
+      this.doc = remoteDoc;
+      this.preview =
+        !!remoteDoc?.text && ["csv", "tsv"].includes(ext(d.entry.path));
+      if (this.dir && !this.find(this.dir)) this.dir = "";
+      this.reloadId++;
+    }
     this.conflict = false;
+    this.drafts = this.drafts.filter((path) => path !== d.entry.path);
+    return "resolved";
   }
   async action(action: string, d = this.doc!) {
     const data = docBytes(d);

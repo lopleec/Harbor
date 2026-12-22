@@ -145,3 +145,116 @@ test("repositories open without a selection and cached reads validate the remote
   s.clearCache();
   assert.equal(s.cache.size, 0);
 });
+
+test("plugin scopes are opt-in, command-specific and non-recursive", async () => {
+  const { parsePlugin, pluginCommands } = await import("../src/plugins");
+  prefs.language = "en";
+  const manifest = {
+    api: 2,
+    id: "com.lopleec.sample",
+    author: "Test",
+    website: "https://example.com",
+    icon: "📄",
+    name: "Sample",
+    description: "Test",
+    permissions: ["repo", "path", "branch", "selection"],
+    enabled: true,
+    granted: ["path"],
+    commands: [
+      { title: "Basic", insert: "{{date}} {{time}}" },
+      {
+        title: "Reference",
+        insert: "{{repo}}@{{branch}}/{{path}} · {{selection}}",
+      },
+    ],
+  };
+  const parse = (patch = {}) =>
+    parsePlugin(JSON.stringify({ ...manifest, ...patch }));
+  const plugin = parse();
+  assert.deepEqual(pluginCommands([plugin]), []);
+  assert.deepEqual(plugin.granted, []);
+  plugin.enabled = true;
+  const snap = { repo: "team/docs", branch: "main" };
+  assert.match(
+    pluginCommands([plugin])[0].render("", snap, ""),
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+  );
+  plugin.granted = ["repo", "branch", "path"];
+  assert.equal(pluginCommands([plugin]).length, 1);
+  plugin.granted.push("selection");
+  assert.equal(
+    pluginCommands([plugin])[1].render("notes/a.md", snap, "{{branch}}"),
+    "team/docs@main/notes/a.md · {{branch}}",
+  );
+  for (const patch of [
+    { permissions: ["token"] },
+    { permissions: [] },
+    { website: "javascript:void(0)" },
+    { website: "https://user@example.org" },
+    { commands: [{ title: "repeat", insert: "{{selection}}{{selection}}" }] },
+  ])
+    assert.throws(() => parse(patch));
+  const legacy = parsePlugin(
+    JSON.stringify({
+      api: 1,
+      id: "legacy",
+      name: "Legacy",
+      commands: [{ title: "Old", insert: "{{date}} {{file}}" }],
+    }),
+  );
+  legacy.enabled = true;
+  assert.equal(
+    pluginCommands([legacy])[0].render("a.md", snap, ""),
+    "{{date}} {{file}}",
+  );
+});
+
+test("remote reload keeps the stored draft until a successful read or confirmed deletion", async () => {
+  const { get } = await import("idb-keyval");
+  const s = new Store();
+  const entry = { type: "blob", path: "post.md", sha: "a", mode: "100644" };
+  s.snap = { repo: "team/reload", branch: "main", head: "a", items: [entry] };
+  let deleted = false,
+    offline = true;
+  s.api = async (op, params: any) => {
+    if (op === "poll")
+      return {
+        ...s.snap,
+        head: "b",
+        items: deleted ? [] : [{ ...entry, sha: "b" }],
+      };
+    assert.equal(op, "read");
+    if (params.sha === "b" && offline) throw Error("offline");
+    return { data: base64(encode(params.sha === "a" ? "Original" : "Latest")) };
+  };
+  await s.load(entry);
+  const key = s.key;
+  s.change("Draft");
+  await s.poll();
+  assert(s.conflict);
+  await assert.rejects(s.resolve(), /offline/);
+  assert.equal((await get(key)).text, "Draft");
+  assert.equal(s.doc?.text, "Draft");
+  assert.equal(s.snap.head, "a");
+  assert(s.conflict);
+  offline = false;
+  await s.resolve();
+  assert.equal(s.doc?.text, "Latest");
+  assert.equal(s.doc?.dirty, false);
+  assert.equal(await get(key), undefined);
+  assert(!s.conflict);
+  s.change("Second draft");
+  deleted = true;
+  await s.poll();
+  assert.equal(await s.resolve(), "removed");
+  assert.equal((await get(key)).text, "Second draft");
+  assert(s.conflict);
+  deleted = false;
+  await assert.rejects(s.resolve(undefined, true));
+  assert.equal((await get(key)).text, "Second draft");
+  deleted = true;
+  await s.resolve(undefined, true);
+  assert.equal(await get(key), undefined);
+  assert.equal(s.doc, undefined);
+  assert(!s.conflict);
+});

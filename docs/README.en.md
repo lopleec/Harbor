@@ -88,7 +88,7 @@ GitHub App sessions refresh automatically. Signing out removes saved account cre
 
 ## Extend your workspace
 
-**Community plugins** register insertion commands through JSON. Import and enable a manifest in Settings → Plugins. [API and example](plugin-api.md)
+**Community plugins** register insertion commands through JSON. Preview templates and grant access to file names, paths, repositories, branches and selected text in Settings → Plugins. [API and example](plugin-api.md)
 
 **AI is off by default.** Configure the full endpoint, model, request format and API key. Open the right panel or type `/AI`. Prompts and approved data go to the configured service. The default asks before every action. Ask to write permits automatic reads. Full access permits direct commits and folder deletion. Use trusted providers and a separate branch.
 

@@ -1,4 +1,4 @@
-import { EditorView, keymap, WidgetType, Decoration } from "@codemirror/view";
+import { EditorView, keymap, WidgetType, Decoration, gutter, GutterMarker } from "@codemirror/view";
 import { StateField, StateEffect, EditorState, Prec } from "@codemirror/state";
 import {
   foldAll,
@@ -6,7 +6,7 @@ import {
   foldCode,
   unfoldCode,
   foldService,
-  foldGutter,
+  codeFolding, foldedRanges, foldEffect, unfoldEffect,
 } from "@codemirror/language";
 import { openSearchPanel } from "@codemirror/search";
 import { Action } from "./menu";
@@ -72,7 +72,7 @@ function compute(state: EditorState) {
       text = line.text;
     if (fence) {
       if (text.trim().startsWith(fence)) {
-        map.set(start, line.to);
+        if(doc.sliceString(start,line.from).trim())map.set(start, line.to);
         fence = "";
       }
       continue;
@@ -101,15 +101,48 @@ function compute(state: EditorState) {
   close(0, doc.length);
   return map;
 }
+// One real control per foldable line. Reserve the rail in CSS, even when empty.
+class Arrow extends GutterMarker {
+ constructor(readonly level:number, readonly collapsed:boolean){super()}
+ eq(other:Arrow){return other.level===this.level && other.collapsed===this.collapsed}
+ toDOM(){
+  const control=document.createElement("button")
+  control.type="button"
+  control.className="foldArrow level"+this.level
+  control.title=this.collapsed?tr("展开","Expand"):tr("折叠","Collapse")
+  control.setAttribute("aria-label",control.title)
+  control.setAttribute("aria-expanded",String(!this.collapsed))
+  control.tabIndex=-1
+  control.onmousedown=e=>e.preventDefault()
+  return control
+ }
+}
+function section(view:EditorView,from:number){
+ const line=view.state.doc.lineAt(from)
+ const to=view.state.field(regions).get(line.to)
+ if(!to)return null
+ let folded=false
+ foldedRanges(view.state).between(line.to,to,(a,b)=>{if(a===line.to&&b===to)folded=true})
+ return {from:line.to,to,folded,level:line.text.match(/^ {0,3}(#{1,6})\s/)?.[1].length??0}
+}
 export const sectionFolds = [
-  regions,
-  foldGutter({
-    markerDOM(open) {
-      const span = document.createElement("span");
-      span.className = "foldArrow";
-      span.textContent = open ? "⌄" : "›";
-      return span;
+  regions,codeFolding(),
+  gutter({
+    class:"cm-foldGutter",
+    lineMarker(view,line){
+      const r=section(view,line.from)
+      return r?new Arrow(r.level,r.folded):null
     },
+    lineMarkerChange:u=>u.docChanged||foldedRanges(u.startState)!==foldedRanges(u.state),
+    domEventHandlers:{
+      click(view,line,ev){
+        if(!(ev.target as Element).closest(".foldArrow"))return false
+        const r=section(view,line.from)
+        if(!r)return false
+        view.dispatch({effects:(r.folded?unfoldEffect:foldEffect).of({from:r.from,to:r.to})})
+        return true
+      }
+    }
   }),
   foldService.of((state, _, end) => {
     const to = state.field(regions).get(end);

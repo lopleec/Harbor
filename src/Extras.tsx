@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState, useEffect, useRef } from "react";
-import { X, Send, Check, Trash2 } from "lucide-react";
+import { X, Send, Check } from "lucide-react";
 import { prefs, Preferences } from "./settings";
 import { decode, encode, store as s, Doc } from "./store";
 import { tr, t } from "./locale";
@@ -76,97 +76,6 @@ export function AISettings({ change }: { change: Change }) {
     </div>
   );
 }
-export function Plugins({ change }: { change: Change }) {
-  const [error, report] = useState("");
-  async function install(file: File) {
-    try {
-      if (file.size > 100000) throw Error();
-      const { api, id, name, commands } = JSON.parse(await file.text());
-      if (
-        api !== 1 ||
-        typeof id !== "string" ||
-        !/^[a-z0-9.-]{1,64}$/.test(id) ||
-        typeof name !== "string" ||
-        !name.trim() ||
-        name.length > 80 ||
-        !Array.isArray(commands) ||
-        !commands.length ||
-        commands.length > 50
-      )
-        throw Error();
-      if (prefs.plugins.some((p) => p.id === id)) throw Error("Duplicate ID");
-      const clean = commands.map(({ title, insert }) => {
-        if (
-          typeof title !== "string" ||
-          !title.trim() ||
-          title.length > 60 ||
-          typeof insert !== "string" ||
-          !insert.length
-        )
-          throw Error();
-        return { title, insert };
-      });
-      change({
-        plugins: [
-          ...prefs.plugins,
-          { id, name, commands: clean, enabled: false },
-        ],
-      });
-      report("");
-    } catch {
-      report(tr("无效的插件或重复 ID", "Invalid manifest or duplicate ID"));
-    }
-  }
-  return (
-    <div className="extras">
-      <p>
-        {tr(
-          "安装社区 JSON 模板，在 / 菜单中使用。插件没有脚本、网络或文件权限。",
-          "Install community JSON templates for the / menu. Plugins cannot run scripts, use the network or access files.",
-        )}
-      </p>
-      <label>
-        {tr("安装插件", "Install plugin")}
-        <input
-          type="file"
-          accept=".json"
-          onChange={(e) => {
-            if (e.target.files?.[0]) void install(e.target.files[0]);
-            e.target.value = "";
-          }}
-        />
-      </label>
-      {error}
-      {prefs.plugins.map((p) => (
-        <div key={p.id} className="setting">
-          <span>
-            {p.name}
-            <small> · {p.id}</small>
-          </span>
-          <button
-            onClick={() =>
-              change({
-                plugins: prefs.plugins.map((o) =>
-                  o === p ? { ...p, enabled: !p.enabled } : o,
-                ),
-              })
-            }
-          >
-            {p.enabled ? tr("停用", "Disable") : tr("启用", "Enable")}
-          </button>
-          <button
-            title={t("删除")}
-            onClick={() =>
-              change({ plugins: prefs.plugins.filter((o) => o !== p) })
-            }
-          >
-            <Trash2 />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
 type Release = { saved?: boolean; tag?: string; file: string; notes: string };
 let latest: Release | undefined;
 export function useRelease() {
@@ -217,7 +126,7 @@ export function Updates() {
   return (
     <div className="extras">
       <div className="setting">
-        <strong>Harbor {version}</strong>
+        <span>{tr("当前版本","Installed version")} · {version}</span>
         <button className="primary" disabled={busy} onClick={() => check()}>
           {busy ? "…" : tr("检查更新", "Check for updates")}
         </button>

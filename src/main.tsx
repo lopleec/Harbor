@@ -69,6 +69,7 @@ type Dialog = {
     | "移动"
     | "删除"
     | "提交"
+    | "载入远端"
     | "另存副本";
   e?: Entry;
   dir?: string;
@@ -91,6 +92,8 @@ function Form({ dialog, close }: { dialog: Dialog; close: () => void }) {
   const { type, e, dir = "" } = dialog;
   const field = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const [removed, setRemoved] = useState(false);
+  const reload = type === "载入远端";
   const [target, move] = useState(parent(e?.path || ""));
   useEffect(() => {
     const el = field.current;
@@ -109,11 +112,22 @@ function Form({ dialog, close }: { dialog: Dialog; close: () => void }) {
     );
   async function submit(data: FormData) {
     const v = String(data.get("value") || "").trim();
+    if (reload) {
+      let done = false;
+      const ok = await s.run(async () => {
+        if (!e || s.doc?.entry !== e) throw Error("文件已更改");
+        done = (await s.resolve(undefined, removed)) === "resolved";
+      });
+      if (ok && done) close();
+      else setRemoved(ok && !done);
+      return;
+    }
     if (type === "提交") {
       if (s.doc?.entry === e && (await s.flush(v))) {
         close();
         await s.poll();
-      } else setMsg(s.error || tr("文件已更改", "File changed"));
+      } else if (s.conflict) close();
+      else setMsg(s.error || tr("文件已更改", "File changed"));
       return;
     }
     if (type !== "移动" && v.includes("/")) {
@@ -165,7 +179,26 @@ function Form({ dialog, close }: { dialog: Dialog; close: () => void }) {
         }}
       >
         <h2>{t(type)}</h2>
-        {type === "删除" ? (
+        {reload ? (
+          <>
+            <p>
+              <strong>{e!.path}</strong>
+              <br />
+              {s.snap.repo} · {s.snap.branch}
+            </p>
+            <p role="status">
+              {removed
+                ? tr(
+                    "远端已删除这个文件。放弃本地草稿将关闭文件，取消后可另存副本。",
+                    "The remote file was deleted. Discarding the draft will close the file. Cancel to save a copy.",
+                  )
+                : tr(
+                    "载入成功后将放弃本地修改。要保留修改，请取消并选择「另存副本」。",
+                    "Loading the remote version discards local edits on success. To keep them, cancel and choose Save a copy.",
+                  )}
+            </p>
+          </>
+        ) : type === "删除" ? (
           <p>
             {tr(
               "删除「" +
@@ -213,22 +246,123 @@ function Form({ dialog, close }: { dialog: Dialog; close: () => void }) {
             <input ref={field} name="value" defaultValue={initial} required />
           </label>
         )}
-        {(msg || s.error) && <p className="warning">{t(s.error || msg)}</p>}
+        {(msg || s.error) && (
+          <p role="alert" className="warning">
+            {t(s.error || msg)}
+          </p>
+        )}
         <div className="buttons">
-          <button type="button" onClick={close} disabled={s.busy}>
+          <button
+            autoFocus={reload}
+            type="button"
+            onClick={close}
+            disabled={s.busy}
+          >
             {t("取消")}
           </button>
           <button
             disabled={s.busy || (type === "移动" && target === parent(e!.path))}
-            className={type === "删除" ? "danger" : "primary"}
+            className={type === "删除" || reload ? "danger" : "primary"}
           >
-            {t(s.busy ? "处理中…" : type === "删除" ? "删除" : "确定")}
+            {reload
+              ? s.busy
+                ? tr("正在载入…", "Loading…")
+                : removed
+                  ? tr("放弃草稿", "Discard draft")
+                  : tr("确认载入", "Load remote")
+              : t(s.busy ? "处理中…" : type === "删除" ? "删除" : "确定")}
           </button>
         </div>
       </form>
     </div>
   );
 }
+function RenameField({
+  path,
+  cancel,
+  commit,
+}: {
+  path: string;
+  cancel: () => void;
+  commit: (path: string) => Promise<void>;
+}) {
+  const field = useRef<HTMLInputElement>(null);
+  const original = name(path);
+  const [value, edit] = useState(original);
+  const [error, report] = useState("");
+  useEffect(() => {
+    const input = field.current!;
+    input.focus();
+    const dot = original.lastIndexOf(".");
+    input.setSelectionRange(0, dot > 0 ? dot : original.length);
+  }, [original]);
+  function submit() {
+    const next = value.trim();
+    if (next === original) return cancel();
+    const target = join(parent(path), next);
+    const message =
+      !next ||
+      next.includes("/") ||
+      [".", "..", ".git"].includes(next.toLowerCase())
+        ? t("文件名无效")
+        : next === ".gitkeep"
+          ? t("此名称用于保留空文件夹")
+          : s.find(target)
+            ? t("已有同名项目")
+            : "";
+    if (message) {
+      field.current?.focus();
+      report(message);
+      return;
+    }
+    void commit(target);
+  }
+  return (
+    <div
+      className="renameField"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) cancel();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" && e.key !== "Enter") return;
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        if (e.key === "Escape") cancel();
+        else submit();
+      }}
+    >
+      <input
+        ref={field}
+        aria-label={t("重命名")}
+        value={value}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        autoComplete="off"
+        aria-invalid={!!error}
+        aria-describedby={error ? "renameError" : undefined}
+        onChange={(e) => {
+          edit(e.target.value);
+          report("");
+        }}
+      />
+      <button
+        title={t("确定")}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={submit}
+      >
+        <Check />
+      </button>
+      {error && (
+        <span role="alert" id="renameError">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function App() {
   useSyncExternalStore(s.subscribe, () => s.version);
   useAppearance();
@@ -282,14 +416,17 @@ function App() {
     if (
       s.remote &&
       s.grant.readonly &&
-      !["设置", "连接 GitHub"].includes(d.type)
+      !["设置", "连接 GitHub", "载入远端"].includes(d.type)
     ) {
       s.error = "仓库已设为只读";
       s.emit();
       return;
     }
     if (s.busy) return;
-    if (d.type !== "另存副本" && d.type !== "设置" && !(await s.leave()))
+    if (
+      !["另存副本", "设置", "载入远端"].includes(d.type) &&
+      !(await s.leave())
+    )
       return;
     s.error = "";
     setDialog(d);
@@ -299,7 +436,9 @@ function App() {
     s.error = "";
     s.emit();
   };
+  const reloadRemote = () => open({ type: "载入远端", e: s.doc?.entry });
   const sync = async () => {
+    if (s.conflict) return reloadRemote();
     if (refreshing) return;
     if (s.remote && s.grant.readonly) {
       refresh(true);
@@ -639,11 +778,12 @@ function App() {
           <Search />
           <input
             ref={input}
+            aria-label={t("搜索文件…")}
             placeholder={t("搜索文件…") + ""}
             value={q}
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 const item = s.snap.items.find(
                   (i) =>
                     i.type === "blob" &&
@@ -654,7 +794,13 @@ function App() {
             }}
           />
           {q && (
-            <button onClick={() => search("")}>
+            <button
+              title={tr("清空搜索", "Clear search")}
+              onClick={() => {
+                search("");
+                input.current?.focus();
+              }}
+            >
               <X />
             </button>
           )}
@@ -776,37 +922,26 @@ function App() {
           >
             <ArrowRight />
           </button>
-          <div className="crumbs" data-tauri-drag-region title={p}>
+          <div
+            className="crumbs"
+            data-tauri-drag-region
+            title={renaming ? undefined : p}
+          >
             {doc && (
               <>
                 {parent(p) && (
-                  <span>{parent(p).split("/").join(" / ")} / </span>
+                  <span className="folderPath">
+                    {parent(p).split("/").join(" / ")} /{" "}
+                  </span>
                 )}
                 {renaming ? (
-                  <input
-                    autoFocus
-                    defaultValue={name(p)}
-                    onFocus={(e) =>
-                      e.target.setSelectionRange(
-                        0,
-                        name(p).lastIndexOf(".") > 0
-                          ? name(p).lastIndexOf(".")
-                          : name(p).length,
-                      )
-                    }
-                    onBlur={() => rename(false)}
-                    onKeyDown={async (e) => {
-                      if (e.key === "Escape") rename(false);
-                      if (e.key !== "Enter" || e.nativeEvent.isComposing)
-                        return;
-                      const value = e.currentTarget.value.trim();
-                      if (!value || value.includes("/") || value === name(p))
-                        return rename(false);
+                  <RenameField
+                    path={p}
+                    cancel={() => rename(false)}
+                    commit={async (path) => {
                       rename(false);
                       if ((await s.leave()) && s.doc === doc)
-                        await s.run(() =>
-                          s.mutate(doc.entry, join(parent(p), value)),
-                        );
+                        await s.run(() => s.mutate(doc.entry, path));
                     }}
                   />
                 ) : (
@@ -882,21 +1017,22 @@ function App() {
           <div className="bar">
             {t("远端文件有改动")}
             <i />
-            <button onClick={() => open({ type: "另存副本", dir: parent(p) })}>
-              {t("另存副本")}
-            </button>
-            <button
-              onClick={() => {
-                if (confirm(t("放弃本地修改，载入远端版本？")))
-                  void s.run(() => s.resolve());
-              }}
-            >
-              {t("载入远端")}
-            </button>
+            {!s.grant.readonly && (
+              <button
+                onClick={() => open({ type: "另存副本", dir: parent(p) })}
+              >
+                {t("另存副本")}
+              </button>
+            )}
+            <button onClick={reloadRemote}>{t("载入远端")}</button>
           </div>
         )}
         {doc ? (
-          <Document key={p} doc={doc} hidden={!!dialog || !!menu} />
+          <Document
+            key={JSON.stringify([p, s.reloadId])}
+            doc={doc}
+            hidden={!!dialog || !!menu}
+          />
         ) : (
           <div className="empty">
             {s.loading ? (

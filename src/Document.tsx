@@ -66,6 +66,7 @@ function Code({ doc }: { doc: Doc }) {
       value={doc.text}
       extensions={extensions}
       basicSetup={{
+        drawSelection:false,
         lineNumbers: prefs.numbers && !plain,
         foldGutter: !plain,
         highlightActiveLine: !plain,
@@ -84,7 +85,7 @@ export function Article({ doc }: { doc: Doc }) {
   );
   return (
     <div className="scroll">
-      <article ref={ref} dangerouslySetInnerHTML={{ __html: html }} />
+      <article className="prose" ref={ref} dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   );
 }

@@ -1,8 +1,35 @@
 {
-  "api": 1,
+  "api": 2,
   "id": "community.meeting",
   "name": "Meeting notes",
   "commands": [
-    { "title": "Meeting", "insert": "## Meeting\n\n### Decisions\n\n- \n\n### Actions\n\n- [ ] " }
+    {
+      "title": "Meeting",
+      "insert": "## Meeting · {{date}} {{time}}\n\n### Decisions\n\n- \n\n### Actions\n\n- [ ] "
+    },
+    {
+      "title": "Source",
+      "insert": "Source · {{file}}"
+    },
+    {
+      "title": "Reference",
+      "insert": "{{repo}} ({{branch}}) · {{path}}"
+    },
+    {
+      "title": "Decision",
+      "insert": "Decision · {{selection}}"
+    }
+  ],
+  "version": "1.0.0",
+  "author": "@Lopleec",
+  "description": "插入包含决议和待办事项的会议记录。Create meeting notes with decisions and action items.",
+  "website": "https://github.com/lopleec/Harbor",
+  "icon": "🗒️",
+  "permissions": [
+    "file",
+    "path",
+    "repo",
+    "branch",
+    "selection"
   ]
 }

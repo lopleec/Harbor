@@ -58,7 +58,20 @@ async fn file_action(action: String, name: String, data: String) -> Reply {
     Ok(Value::Null)
 }
 
-// Only this fixed GitHub page may be opened by the WebView.
+// Only explicit clicks on HTTPS links in About and plugin details reach here.
+#[tauri::command]
+fn open_website(address: String) -> Result<(), String> {
+    let url = url::Url::parse(&address).map_err(err)?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Invalid website".into());
+    }
+    open::that_detached(url.as_str()).map_err(err)
+}
+
 #[tauri::command]
 fn open_token_page() -> Result<(), String> {
     open::that_detached(include_str!("../../src/token-url.txt").trim()).map_err(err)
@@ -81,6 +94,7 @@ fn main() {
             services::assistant,
             file_action,
             inline_preview,
+            open_website,
             open_token_page
         ])
         .run(tauri::generate_context!())

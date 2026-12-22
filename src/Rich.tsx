@@ -1,3 +1,4 @@
+import { pluginCommands } from "./plugins";
 import { Editor, Node, JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
@@ -63,7 +64,11 @@ export default function Rich({ doc }: { doc: Doc }) {
   const host = useRef<HTMLElement>(null),
     input = useRef<HTMLInputElement>(null);
   const [editor, set] = useState<Editor>(),
-    [slash, show] = useState<{ left: number; top: number }>();
+    [slash, show] = useState<{
+      left: number;
+      top: number;
+      toolbar?: boolean;
+    }>();
   const [index, select] = useState(0);
   function image(file: File) {
     if (
@@ -216,23 +221,48 @@ export default function Rich({ doc }: { doc: Doc }) {
     ["表格", Table2, () => chain().insertTable({ rows: 3, cols: 2 }).run()],
     ["分割线", Minus, () => chain().setHorizontalRule().run()],
   ];
-  for (const p of prefs.plugins)
-    if (p.enabled)
-      for (const c of p.commands)
-        ops.push([
-          c.title,
-          Puzzle,
-          () => chain().insertContent(blocks(editor!, c.insert)).run(),
-        ]);
+  const builtinCount = ops.length;
+  const commands = pluginCommands(prefs.plugins);
+  for (const c of commands) {
+    ops.push([
+      c.title,
+      Puzzle,
+      () => {
+        const { from, to } = editor!.state.selection;
+        const text = c.render(
+          doc.entry.path,
+          s.snap,
+          c.selection ? editor!.state.doc.textBetween(from, to, "\n") : "",
+        );
+        if (text) chain().insertContent(blocks(editor!, text)).run();
+      },
+    ]);
+  }
   if (prefs.aiEnabled)
     ops.push([
       "AI",
       Sparkles,
       () => window.dispatchEvent(new Event("harbor-ai")),
     ]);
-  function run(i: number) {
+  const menu = slash?.toolbar
+    ? ops.slice(builtinCount, builtinCount + commands.length)
+    : ops;
+  useEffect(() => {
+    show(undefined);
+  }, [prefs.plugins]);
+  useEffect(() => {
+    if (slash)
+      document
+        .querySelector(".slash .active")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [slash, index]);
+  function run(i: number, items = menu) {
     if (!editor) return;
-    if (slash && editor.state.selection.$from.parent.textContent === "/")
+    if (
+      slash &&
+      !slash.toolbar &&
+      editor.state.selection.$from.parent.textContent === "/"
+    )
       chain()
         .deleteRange({
           from: editor.state.selection.from - 1,
@@ -240,7 +270,7 @@ export default function Rich({ doc }: { doc: Doc }) {
         })
         .run();
     show(undefined);
-    ops[i][2]();
+    items[i]?.[2]();
   }
   return (
     <>
@@ -255,16 +285,37 @@ export default function Rich({ doc }: { doc: Doc }) {
             ev.target.value = "";
           }}
         />
-        {ops.slice(0, 16).map(([label, Icon], i) => (
+        {ops.slice(0, builtinCount).map(([label, Icon], i) => (
           <button
             key={i}
             title={t(label)}
             onMouseDown={(ev) => ev.preventDefault()}
-            onClick={() => run(i)}
+            onClick={() => run(i, ops)}
           >
             <Icon />
           </button>
         ))}
+        {!!commands.length && (
+          <button
+            title={tr("插件命令", "Plugin commands")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              select(0);
+              show(
+                slash
+                  ? undefined
+                  : {
+                      left: Math.min(innerWidth - 220, r.left),
+                      top: r.bottom,
+                      toolbar: true,
+                    },
+              );
+            }}
+          >
+            <Puzzle />
+          </button>
+        )}
       </div>
       <div
         className="scroll visual"
@@ -278,17 +329,21 @@ export default function Rich({ doc }: { doc: Doc }) {
             else if (ev.key === "Escape") show(undefined);
             else
               select(
-                (index + (ev.key === "ArrowDown" ? 1 : -1) + ops.length) %
-                  ops.length,
+                (index + (ev.key === "ArrowDown" ? 1 : -1) + menu.length) %
+                  menu.length,
               );
           }
         }}
       >
-        <article ref={host} aria-label={tr("无感编辑", "Visual editor")} />
+        <article
+          className="prose"
+          ref={host}
+          aria-label={tr("无感编辑", "Visual editor")}
+        />
       </div>
       {slash && (
-        <div className="slash" style={slash}>
-          {ops.map(([name, Icon], i) => (
+        <div className="slash" style={{ left: slash.left, top: slash.top }}>
+          {menu.map(([name, Icon], i) => (
             <button
               key={i}
               className={i === index ? "active" : ""}

@@ -1,3 +1,4 @@
+import type { Plugin } from "./plugins"
 export type Preferences = {
   language: "auto" | "zh" | "en";
   theme: "auto" | "light" | "dark";
@@ -26,12 +27,7 @@ export type Preferences = {
   aiModel: string;
   aiFormat: "openai" | "anthropic";
   aiPolicy: "manual" | "danger" | "full";
-  plugins: {
-    id: string;
-    name: string;
-    enabled: boolean;
-    commands: { title: string; insert: string }[];
-  }[];
+  plugins: Plugin[];
 };
 export const prefs: Preferences = {
   language: "auto",

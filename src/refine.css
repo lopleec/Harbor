@@ -27,9 +27,10 @@
   gap: 4px;
   color: var(--muted);
   font-size: 13px;
-  overflow: hidden;
+  padding: 3px;
+  overflow: visible;
 }
-.crumbs span,
+.folderPath,
 .crumbs button,
 .rail strong,
 .repoResults b {
@@ -37,7 +38,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.crumbs button {
+.crumbs > button {
   display: block;
   color: var(--ink);
   font-weight: 550;
@@ -45,9 +46,57 @@
   flex-shrink: 0;
   max-width: 100%;
 }
-.crumbs input {
-  width: min(250px, 100%);
-  height: 28px;
+/* Keep focus and validation inside the header's available width. */
+.folderPath {min-width:0}
+.crumbs:has(.renameField) .folderPath {max-width:25%}
+.renameField {
+  position:relative;
+  display:flex;
+  align-items:center;
+  flex:0 1 360px;
+  min-width:0;
+  gap:4px;
+  height:28px;
+  padding:2px 3px 2px 7px;
+  color:var(--ink);
+  background:var(--field);
+  border:1px solid var(--accent);
+  border-radius:7px;
+  box-shadow:var(--field-ring);
+}
+.renameField input {
+  flex:1;
+  width:0;
+  padding:0;
+  font-weight:550;
+  line-height:20px;
+  caret-color:var(--accent);
+}
+.app .renameField button,.app .search button {
+  width:22px;
+  min-height:22px;
+  padding:0;
+  flex:none;
+  border-radius:5px;
+}
+.app .renameField button {background:var(--blue);color:var(--press)}
+.app .renameField button:hover {background:var(--press);color:var(--paper)}
+.renameField button svg,.search button svg {width:14px;height:14px;stroke-width:2}
+.renameField:has([aria-invalid=true]) {border-color:var(--danger);box-shadow:none}
+#renameError {
+  position:absolute;
+  top:calc(100% + 5px);
+  left:0;
+  z-index:12;
+  padding:6px 9px;
+  color:var(--danger);
+  border-radius:6px;
+  background:var(--paper);
+  border:1px solid var(--line);
+  box-shadow:0 3px 12px #0002;
+}
+@media(max-width:980px){
+  .crumbs:has(.renameField) .folderPath {display:none}
 }
 .app .tools {
   padding: 3px 14px;
@@ -211,48 +260,6 @@
   background: transparent !important;
   border: 0 !important;
 }
-.app .cm-foldGutter .cm-gutterElement {
-  cursor: default;
-  padding: 0 3px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-}
-.foldArrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: calc(var(--body) * var(--leading));
-  color: var(--muted);
-  cursor: pointer;
-  font: 16px system-ui;
-}
-.foldArrow:hover {
-  color: var(--accent);
-}
-.merged .cm-scroller {
-  max-width: 1020px;
-  margin: auto;
-}
-.merged .cm-content {
-  padding-inline: 8px !important;
-}
-.merged .cm-gutters {
-  margin-left: 8px;
-}
-.merged article.block {
-  max-width: 100%;
-  line-height: var(--leading);
-}
-.merged article.block:is(:has(> h1), :has(> h2)) {
-  display: inline-block;
-  vertical-align: top;
-  width: 100%;
-}
-.merged .cm-line:has(article) {
-  line-height: inherit;
-}
 article h1 {
   font-size: 1.82em;
 }
@@ -321,3 +328,171 @@ article video {
 .visual .ProseMirror-selectednode {
   outline: 2px solid var(--accent);
 }
+
+/* Shared text column. The folding rail occupies part of the page margin. */
+main {
+  --inset:max(68px, calc(50% - 435px));
+  --rail:26px;
+  --text-top:24px;
+  --paragraph:calc(var(--body) * var(--leading));
+}
+.split {--inset:32px}
+.plain:has(.cm-lineNumbers) {--rail:68px;--inset:max(68px,calc(50% - 435px))}
+.app .plain .cm-scroller {
+  width:100%;
+  margin:0;
+  padding-inline:calc(var(--inset) - var(--rail)) var(--inset);
+  font-size:var(--body);
+  line-height:var(--leading);
+}
+.app .plain .cm-content {
+  flex:1 0 0%;
+  min-width:0;
+  max-width:none;
+  margin:0;
+  padding:var(--text-top) 0 40vh;
+  line-height:var(--leading);
+}
+.app .plain .cm-line {padding:0}
+.app .plain .cm-gutters {width:var(--rail);flex:none}
+.app .plain .cm-lineNumbers {width:42px;color:var(--muted);font-size:12px}
+.app .plain .cm-foldGutter {width:26px;flex:none}
+.app .plain .cm-foldGutter .cm-gutterElement {
+  padding:0;
+  cursor:default;
+  display:flex;
+  align-items:flex-start;
+}
+.app .plain .foldArrow {
+  width:22px;
+  height:var(--paragraph);
+  min-height:0;
+  padding:0;
+  background:none;
+  color:var(--muted);
+}
+.foldArrow::before {
+  content:"";
+  width:5px;
+  height:5px;
+  border:solid currentColor;
+  border-width:0 1.5px 1.5px 0;
+  transform:translateY(-1px) rotate(45deg);
+}
+.foldArrow[aria-expanded=false]::before {transform:translateX(-1px) rotate(-45deg)}
+.app .foldArrow:hover {color:var(--accent)}
+.app .merged .cm-content,article {font-family:-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI","PingFang SC",sans-serif}
+.app .prose {
+  max-width:none;
+  margin:0;
+  padding:var(--text-top) var(--inset) 40vh;
+}
+.prose>:first-child,.visual .tiptap>:first-child {margin-top:0}
+.prose :is(h1,h2,h3,h4,h5,h6),.merged .cm-line[class*="heading"] {
+  line-height:1.34;font-weight:680;letter-spacing:-.02em;
+}
+main :is(article h1,.heading1,.foldArrow.level1){--scale:1.82}
+main :is(article h2,.heading2,.foldArrow.level2){--scale:1.42}
+main :is(article h3,.heading3,.foldArrow.level3){--scale:1.22}
+main :is(article h4,.heading4,.foldArrow.level4){--scale:1.1}
+main :is(article h1,article h2,article h3,article h4,article h5,article h6,.merged .cm-line[class*="heading"]){
+  font-size:calc(var(--body) * var(--scale,1));
+}
+.app .merged .foldArrow:not(.level0) {height:calc(var(--body)*var(--scale,1)*1.34)}
+.merged .cm-line[class*="heading"] :is(article.block,h1,h2,h3,h4,h5,h6){
+  display:inline;
+  margin:0;
+  padding:0;
+  font:inherit;
+  letter-spacing:inherit;
+}
+.merged .cm-line .cm-foldPlaceholder {
+  display:inline-flex;
+  vertical-align:middle;
+  align-items:center;
+  height:16px;
+  color:var(--ink);
+  background:var(--surface);
+}
+.app .merged .block {margin:0;max-width:100%;padding:0}
+article :is(ol,ul) {padding-inline-start:1.65em}
+article :is(ol,ul) :is(ol,ul){margin-block:.2em}
+article li>p {margin:0}
+article :is(ol,ul)>li:first-child {margin-top:0}
+article :is(ol,ul)>li:last-child {margin-bottom:0}
+article img,article>p>img:only-child{max-width:100%;margin-inline:0}
+article table {max-width:100%;display:block;overflow:auto}
+article pre:has(.language-mermaid),article pre:has(svg){padding-inline:16px}
+:root {
+  --field-ring:0 0 0 2px color-mix(in srgb,var(--accent) 18%,transparent);
+  --danger:#ba3127;
+}
+:root[data-theme=dark] {--danger:#ff9b90}
+.app .page input:not([type=checkbox]):not([type=file]),form input:not([type=checkbox]),form select {
+  border:1px solid var(--line);
+  background:var(--field);
+  border-radius:7px;
+  padding:7px 9px;
+  color:var(--ink);
+  caret-color:var(--accent);
+}
+.app .page input:not([type=checkbox]):focus,form input:not([type=checkbox]):focus,
+form select:focus,.rail textarea:focus,.app .search:focus-within {
+  border-color:var(--accent);
+  box-shadow:var(--field-ring);
+  outline:none;
+}
+.app .search:focus-within>svg {color:var(--accent)}
+.app input::placeholder,.rail textarea::placeholder {color:var(--muted);opacity:1}
+.page .setting>input{width:54%}
+.app .page .warning {color:var(--danger)}
+.app .cm-editor .cm-content{caret-color:var(--ink)}
+.app ::selection{color:inherit;background:color-mix(in srgb,var(--accent) 30%,transparent)}
+:root[data-theme=dark] article mark{color:#ffebae;background:#694f18}
+:root[data-theme=dark] article pre code{color:#e5ebf5}
+:root[data-theme=dark] article pre [class*="hljs-"]{color:#c1ccde}
+:root[data-theme=dark] article pre :is(.hljs-title,.hljs-function,.hljs-keyword,.hljs-built_in){color:#cfb1ff}
+:root[data-theme=dark] article pre :is(.hljs-string,.hljs-attr,.hljs-name){color:#93dfbe}
+:root[data-theme=dark] article pre :is(.hljs-number,.hljs-literal,.hljs-variable){color:#ffbe99}
+:root[data-theme=dark] article pre :is(.hljs-comment,.hljs-quote){color:#a2abbb}
+:root[data-theme=dark] article pre:has(svg){background:#edf0f8;color:#202631}
+.aboutCard,.pluginCard {
+ border:1px solid var(--line);
+ background:var(--subtle);
+ padding:16px;
+ border-radius:12px;
+ margin:12px 0;
+ overflow-wrap:anywhere;
+}
+.aboutCard,.pluginHead,.catalogBar,.pluginActions,.pluginMeta,.projectLinks,.pluginEmpty{
+ display:flex;align-items:center;gap:12px;
+}
+.aboutCard {gap:16px}
+.aboutCard img {border-radius:14px;box-shadow:0 0 0 1px var(--line)}
+.page .aboutCard h3 {margin:0 0 5px;font-size:19px;color:var(--ink);letter-spacing:-.025em}
+.aboutCard h3 span {font-size:13px;color:var(--muted);font-weight:450;letter-spacing:0}
+.aboutCard .credit,.pluginHead small,.pluginHead div div,.pluginMeta {color:var(--muted);font-size:12px}
+.projectLinks {margin-top:10px;flex-wrap:wrap;font-size:12px}
+.aboutCard a,.catalog a {display:inline-flex;align-items:center;color:var(--accent);text-decoration:none;gap:1px}
+.credit a{color:inherit}
+.credit svg{display:none}
+.aboutCard a:hover,.catalog a:hover {text-decoration:underline}
+.catalogBar,.pluginMeta,.pluginActions {justify-content:space-between;flex-wrap:wrap}
+.pluginCard .pluginIcon{width:38px;height:38px;flex:none;display:grid;place-items:center;background:var(--paper);border:1px solid var(--line);border-radius:10px;font-size:21px;overflow:hidden}
+.pluginHead strong{font-size:14px}
+.pluginHead div div{margin-top:3px}
+.pluginEnable {margin-left:auto;background:var(--blue);color:var(--press);padding:3px 14px}
+.pluginEnable[aria-pressed=true]{background:var(--hover);color:var(--ink)}
+.pluginActions{align-items:flex-start;margin-top:8px}
+.pluginActions details{min-width:0;flex:1}
+.pluginActions summary{cursor:pointer;line-height:32px;color:var(--accent)}
+.pluginMeta code,.pluginCard pre,.aboutCard small,.catalog small,.extras pre{user-select:text}
+.pluginCard pre,.extras pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:12px;background:var(--surface);border-radius:6px;padding:10px}
+.pluginEmpty{justify-content:center;color:var(--muted);padding:42px 8px;flex-direction:column}
+.catalog input[hidden]{display:none}
+.app .plain .cm-content:not(.cm-lineWrapping){flex-basis:auto}
+.pluginPermissions{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.pluginPermissions label{display:inline-flex;align-items:center;gap:5px;margin:4px 14px 4px 0;cursor:pointer}
+.catalog .pluginPermissions input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:var(--accent)}
+.slash button{overflow-wrap:anywhere;white-space:normal;text-align:left}
+.slash button svg{flex-shrink:0}
